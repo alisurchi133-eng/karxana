@@ -294,7 +294,7 @@ Rules: WhatsApp header lines like [28/11/2026, 13:05] or 28/11/2026 give the dat
 MESSAGES:
 ${t}`;
 function clean(v){v=v||{};return{no:digits(String(v.receiptNo??'')).trim(),date:/^\d{4}-\d\d-\d\d$/.test(v.date||'')?v.date:'',sub:String(v.subject??'').trim(),usd:num(v.usd),iqd:num(v.iqd),note:String(v.note??'').trim()}}
-async function aiRead(blob){const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)});const res=await fetch('/api/receipt',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:data})});const v=await res.json();if(!res.ok)throw new Error(v.error||'AI error');return clean(v)}
+async function aiRead(blob){const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)});const hosted=location.origin==='https://alisurchi133-eng.github.io';const headers={'Content-Type':'application/json'};if(hosted){if(!window.KarkhanaCloud)throw new Error('Cloud هێشتا ئامادە نییە');headers.Authorization='Bearer '+await window.KarkhanaCloud.getIdToken()}const res=await fetch(hosted?'https://karxana-api.alisurchi133.workers.dev/api/receipt':'/api/receipt',{method:'POST',headers,body:JSON.stringify({image:data})});const v=await res.json();if(!res.ok)throw new Error(v.error||'AI error');return clean(v)}
 function simpleParse(t){let cur='';const out=[];const re=/(\d[\d,]*(?:\.\d+)?)\s*(\$|دۆلار|دولار|usd|هەزار|ھەزار|الف|ألف|ئەلف|دینار|دينار|iqd|د\.ع)?/gi;
   for(let line of digits(t).split(/\n+/)){line=line.trim();if(!line)continue;
     const dm=line.match(/^\[?(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
