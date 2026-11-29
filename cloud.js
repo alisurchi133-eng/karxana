@@ -17,3 +17,6 @@ el('accountForm').onsubmit=async e=>{e.preventDefault();const submit=e.target.qu
 el('cloudLogout').onclick=async()=>{if(!auth||busy)return;await push();ready=false;await signOut(auth)};el('cloudPull').onclick=pull;
 try{const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);authReady=setPersistence(auth,browserLocalPersistence);authReady.then(()=>onAuthStateChanged(auth,u=>{user=u;ready=false;rev=null;base='';for(const id of ['cloudRegister','cloudLogin'])el(id).hidden=!!u;for(const id of ['cloudLogout','cloudPull'])el(id).hidden=!u;if(u)pull();else status('Cloud: چوونەژوورەوە بکە')})).catch(e=>status('Firebase: '+(e.code||e.message)));}catch(e){status('Firebase: '+e.message)}
 window.addEventListener('karxana-save',()=>{clearTimeout(timer);timer=setTimeout(push,700)});
+
+// Supply a fresh Firebase ID token to the authenticated receipt API.
+window.KarkhanaCloud = Object.freeze({ async getIdToken(){ await authReady; await auth.authStateReady(); if(!auth.currentUser) throw new Error('تکایە سەرەتا بچۆ ژوورەوە'); return auth.currentUser.getIdToken(); } });
