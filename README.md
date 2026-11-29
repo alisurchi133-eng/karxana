@@ -1,1 +1,10 @@
-# karxana
+V1.2: Dark dashboard, project navigation, localStorage persistence, existing receipt/worker/advance/extra/export tools. Local only; no Firebase authentication, Live ID, DOCX or direct WhatsApp API. PDF/XLSX require internet libraries. Local storage quota applies. Exchange rate field uses IQD per 100 USD. Browser testing required.
+V1.3: Node.js 20.6+ required. Run START.cmd, replace YOUR_KEY_HERE in .env with Gemini API key, save and close Notepad. Open http://localhost:8787. Never upload .env. Receipt images are sent to Google for analysis. Local storage at localhost differs from file://. Cloud auth not implemented.
+
+AI update: automatic model discovery and fallback. Copy your existing .env privately into this folder before starting. Use the same browser and http://localhost:8787 to retain origin-local data. Live Gemini requests have not been tested.
+
+V2.0: Select sections and export PDF, XLSX, DOCX. CDN internet required. Excel includes image metadata, not embedded images. Browser downloads supported.
+
+V2.1 experimental: Firebase Setup accepts JSON from Firebase Project settings > Your apps. Convert firebaseConfig keys to quoted JSON keys; do not include Gemini key. Login with the existing Firebase user. First login imports local accounting only after confirmation; later login pulls cloud after confirmation. Refresh Cloud manually to retrieve other-device changes. Automatic save uses a revision transaction; conflicts stop writes. Local images are excluded. Single backup document limit 850 KB; not yet multi-user or real-time. GitHub Pages: publish index.html, cloud.js, manifest.webmanifest, sw.js, icon.png only; AI needs separate secure backend. Never publish .env. Local server supports these files. Existing local data remains on the device after logout; do not use shared devices. 
+
+V2.2: Firebase config embedded; no setup prompt. Publish firestore.rules in Firebase Console before login. Each account accesses only its own backup. Local data is shared within the browser origin; do not switch accounts on a shared device or upload another person's local data. Live project sharing not implemented. Do not publish .env. 
