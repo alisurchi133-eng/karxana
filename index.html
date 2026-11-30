@@ -233,12 +233,13 @@ function sheetRows(pid,s){const arr=Array(PER).fill(null),extra=[];rs(pid).filte
 function alloc(pid,pref,res=new Set()){for(let s=Math.max(1,pref);s<pref+200;s++){const tk=new Set(rs(pid).filter(r=>r.sheet===s).map(r=>r.slot));for(let k=1;k<=PER;k++)if(!tk.has(k)&&!res.has(s+':'+k))return{sheet:s,slot:k}}return{sheet:pref,slot:1}}
 const isFree=(pid,s,k)=>!rs(pid).some(r=>r.sheet===s&&r.slot===k);
 async function bump(pid,n){const p=proj(pid);if(p&&n>(p.sheets||1))await W(S.set('projects',pid,{...strip(p),sheets:n}))}
-function dups(pid,rec,id){const out=[],l=rs(pid).filter(x=>x.id!==id);
-  if(nk(rec.no)){const d=l.find(x=>nk(x.no)===nk(rec.no));if(d)out.push(`ژمارەی وەسڵ «${rec.no}» پێشتر تۆمار کراوە — شیت ${d.sheet}، ژمارە ${d.slot}`)}
-  const m=l.find(x=>((rec.usd&&num(x.usd)===rec.usd)||(rec.iqd&&num(x.iqd)===rec.iqd))&&(x.date===rec.date||(rec.sub&&x.sub===rec.sub)));
-  if(m)out.push(`هەمان بڕی پارە (${money(m.usd,m.iqd)}) بە ${m.date===rec.date?'هەمان بەروار':'هەمان بابەت'} هەیە — شیت ${m.sheet}، ژمارە ${m.slot}`);
+const receiptKey=r=>nk(r.no)?JSON.stringify([nk(r.no),r.date||'',String(r.sub||'').trim().replace(/\s+/g,' ').toLowerCase(),num(r.usd),num(r.iqd)]):'';
+function dups(pid,rec,id){const out=[],l=rs(pid).filter(x=>x.id!==id),k=receiptKey(rec);
+  const d=k&&l.find(x=>receiptKey(x)===k);if(d)out.push(`وەسڵی دووبارە «${rec.no}» — شیت ${d.sheet}، ژمارە ${d.slot}`);
+  const m=l.find(x=>x!==d&&rec.date&&x.date===rec.date&&((num(rec.usd)>0&&num(x.usd)===num(rec.usd))||(num(rec.iqd)>0&&num(x.iqd)===num(rec.iqd))));
+  if(m)out.push(`ئەگەری پارەی دووبارە (${money(m.usd,m.iqd)}) بە هەمان بەروار — شیت ${m.sheet}، ژمارە ${m.slot}`);
   return out}
-function flags(pid){const no={},m={},cn={},cm={};rs(pid).forEach(r=>{const k=nk(r.no);if(k)(cn[k]=cn[k]||[]).push(r.id);[['u',r.usd],['i',r.iqd]].forEach(([c,v])=>{if(num(v)){const key=c+num(v)+'|'+(r.date||'');(cm[key]=cm[key]||[]).push(r.id)}})});
+function flags(pid){const no={},m={},cn={},cm={};rs(pid).forEach(r=>{const k=receiptKey(r);if(k)(cn[k]=cn[k]||[]).push(r.id);[['u',r.usd],['i',r.iqd]].forEach(([c,v])=>{if(num(v)>0&&r.date){const key=c+num(v)+'|'+r.date;(cm[key]=cm[key]||[]).push(r.id)}})});
   Object.values(cn).forEach(a=>a.length>1&&a.forEach(i=>no[i]=1));Object.values(cm).forEach(a=>a.length>1&&a.forEach(i=>m[i]=1));return{no,m}}
 function calc(p){const o=P[p.id]||{r:[],w:[],a:[],x:[]},n=sheetCount(p);
   const sh=range(n).map(i=>{const l=o.r.filter(r=>r.sheet===i);return{i,c:l.length,...sum(l)}});
