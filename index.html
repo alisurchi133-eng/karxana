@@ -196,7 +196,8 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const digits=s=>String(s??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776);
 const num=v=>{if(typeof v==='number')return isFinite(v)?v:0;const n=parseFloat(digits(v).replace(/[,،٬\s]/g,'').replace(/[^\d.\-]/g,''));return isFinite(n)?n:0};
 const fmt=n=>(+n||0).toLocaleString('en-US',{maximumFractionDigits:2});
-const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Baghdad',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return `${p.year}-${p.month}-${p.day}`};
+const proofLabel=v=>({physical:'وەسڵی ڕەسەن بەردەستە',image:'تەنها وێنە',none:'بێ وەسڵ',unknown:'دیاری نەکراوە'}[v]||'دیاری نەکراوە');
 const wday=d=>/^\d{4}-\d\d-\d\d$/.test(d||'')?DAYS[new Date(d+'T12:00:00').getDay()]:'';
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const strip=o=>{const r={...o};delete r.id;return r};
@@ -324,7 +325,7 @@ function vSheets(p,o){const n=sheetCount(p);if(!st.sheet||st.sheet>n)st.sheet=la
   return`<div class="chips">${range(n).map(i=>`<button class="chip${i===s?' on':''}" data-act="sheet" data-v="${i}">شیت ${i}<small>${o.r.filter(r=>r.sheet===i).length}/${PER}</small></button>`).join('')}<button class="chip add" data-act="addSheet">+ شیتی نوێ</button></div>
 <div class="bar"><button class="btn pri" data-act="addR">+ وەسڵ لە شیت ${s}</button><label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:16px">وێنەی وەسڵ<input type="file" accept="image/*" data-pick hidden></label><button class="btn" data-act="organize">ڕێکخستن بەپێی بەروار</button></div>
 <div class="scroll"><table class="led"><thead><tr><th>#</th><th>ژمارەی وەسڵ</th><th>بەروار</th><th>بابەت</th><th class="n">دۆلار</th><th class="n">دینار</th><th>وێنە</th></tr></thead><tbody>
-${rows.map((r,i)=>r?`<tr data-act="editR" data-id="${esc(r.id)}" class="${fl.no[r.id]?'dupn':fl.m[r.id]?'dupm':''}"><td class="i">${i+1}</td><td>${esc(r.no)}${fl.no[r.id]?'<em class="tag r">وەسڵی دووبارە</em>':fl.m[r.id]?'<em class="tag a">پارەی دووبارە؟</em>':''}</td><td class="d">${esc(r.date)}</td><td>${esc(r.sub)}${r.note?` <span class="muted">— ${esc(r.note)}</span>`:''}</td><td class="n">${num(r.usd)?fmt(r.usd):''}</td><td class="n">${num(r.iqd)?fmt(r.iqd):''}</td><td>${r.img?`<img class="th" alt="وێنەی وەسڵ" data-src="${esc(p.id)}|${esc(r.img)}">`:''}</td></tr>`:`<tr class="emp" data-act="emptyR" data-n="${i+1}"><td class="i">${i+1}</td><td colspan="6">بەتاڵ</td></tr>`).join('')}
+${rows.map((r,i)=>r?`<tr data-act="editR" data-id="${esc(r.id)}" class="${fl.no[r.id]?'dupn':fl.m[r.id]?'dupm':''}"><td class="i">${i+1}</td><td>${esc(r.no)}<span class="muted" style="display:block;font-size:11px">${esc(proofLabel(r.proofStatus))}</span>${fl.no[r.id]?'<em class="tag r">وەسڵی دووبارە</em>':fl.m[r.id]?'<em class="tag a">پارەی دووبارە؟</em>':''}</td><td class="d">${esc(r.date)}</td><td>${esc(r.sub)}${r.note?` <span class="muted">— ${esc(r.note)}</span>`:''}</td><td class="n">${num(r.usd)?fmt(r.usd):''}</td><td class="n">${num(r.iqd)?fmt(r.iqd):''}</td><td>${r.img?`<img class="th" alt="وێنەی وەسڵ" data-src="${esc(p.id)}|${esc(r.img)}">`:''}</td></tr>`:`<tr class="emp" data-act="emptyR" data-n="${i+1}"><td class="i">${i+1}</td><td colspan="6">بەتاڵ</td></tr>`).join('')}
 </tbody><tfoot><tr><td colspan="4">کۆی شیت ${s}</td><td class="n">${fmt(t.usd)} $</td><td class="n">${fmt(t.iqd)} د.ع</td><td></td></tr></tfoot></table></div>`}
 
 function vFinal(p){const c=calc(p),R=finalRows(p),cv=conv(p,c.B);
@@ -414,7 +415,7 @@ function field(f,v){const val=v??(f.def??'');let inp;
   else inp=`<input name="${f.k}" ${f.type==='date'?'type="date"':f.type==='num'?'inputmode="decimal"':''} autocomplete="off" value="${esc(f.type==='num'?(num(val)?fmt(val):''):val)}"${f.list?` list="${f.list}"`:''}${f.req?' required':''}>`;
   return`<label class="${f.wide?'wide':''}"><span>${esc(f.l)}</span>${inp}</label>`}
 function formModal(title,fields,vals,onSave,onDel,extra){fm={fields,onSave,onDel};openModal(`<form class="frm" data-f="gen"><h2>${esc(title)}</h2><div class="fields">${fields.map(f=>field(f,vals[f.k])).join('')}</div>${extra||''}<div class="acts"><button class="btn pri">پاشەکەوتکردن</button><button type="button" class="btn" data-act="close">داخستن</button>${onDel?'<button type="button" class="btn danger" data-act="fmDel">سڕینەوە</button>':''}</div></form>`)}
-async function saveGen(f){if(!fm)return;const v={};for(const x of fm.fields){const el=f.elements[x.k];v[x.k]=x.type==='num'?num(el.value):el.value.trim()}
+async function saveGen(f){if(!fm)return;const v={};for(const x of fm.fields){const el=f.elements[x.k];v[x.k]=x.type==='num'?num(el.value):x.type==='date'?(el.value||today()):el.value.trim()}
   if(fm.fields.some(x=>x.type==='num'&&v[x.k]<0)){toast('بڕی پارە یان نرخ نابێت سالب بێت',1);return}
   if(fm.fields.some(x=>x.req&&!v[x.k])){toast('خانە پێویستەکان پڕ بکەرەوە',1);return}
   const b=f.querySelector('.pri');b.disabled=true;const ok=await fm.onSave(v);if(ok!==false)closeModal();else b.disabled=false}
@@ -425,7 +426,7 @@ function openR(o){if(!projects.length){toast('سەرەتا پرۆژەیەک در
   const r=o.id?rs(pid).find(x=>x.id===o.id):null;
   if(r&&r.workerSource){toast('ئەم تۆمارە لە بەشی کرێکاران دەستکاری دەکرێت');return}
   const sheet=r?r.sheet:o.sheet||alloc(pid,lastSheet(pid)).sheet;
-  ed={id:r?r.id:null,origPid:r?pid:null,pid,sheet,slot:o.slot||null,blob:o.blob||null,force:0,dateTouched:0,old:r};
+  ed={id:r?r.id:null,origPid:r?pid:null,pid,sheet,slot:o.slot||null,blob:o.blob||null,force:0,dateTouched:r&&r.date?1:0,old:r};
   const g=k=>esc(r?r[k]:'');
   openModal(`<form id="rf" novalidate><h2>${r?`وەسڵی شیت ${r.sheet}، ژمارە ${r.slot}`:'وەسڵی نوێ'}</h2>
 <div class="imgbox"><img id="edImg" alt="وێنەی وەسڵ" hidden><span id="edNo" class="muted">وێنە هاوپێچ نەکراوە</span><div class="bar" style="margin:0"><label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:16px">${r&&r.img?'گۆڕینی وێنە':'وێنە زیاد بکە'}<input type="file" accept="image/*" data-edimg hidden></label><button type="button" class="btn" data-act="ai">خوێندنەوە بە AI</button></div></div>
@@ -434,6 +435,7 @@ function openR(o){if(!projects.length){toast('سەرەتا پرۆژەیەک در
 <label class="wide"><span>ناردن بۆ پرۆژە</span><select name="pid" data-edpid>${projects.map(p=>`<option value="${esc(p.id)}"${p.id===pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
 <label><span>شیت</span><select name="sheet">${sheetOpts(pid,sheet)}</select></label>
 <label><span>ژمارەی وەسڵ</span><input name="no" value="${g('no')}" autocomplete="off"></label>
+<label class="wide"><span>دۆخی وەسڵ</span><select name="proofStatus">${['unknown','physical','image','none'].map(k=>`<option value="${k}"${k===(r?.proofStatus||'unknown')?' selected':''}>${proofLabel(k)}</option>`).join('')}</select></label>
 <label><span>بەروار</span><input type="date" name="date" value="${esc(r&&r.date||today())}"></label>
 <label><span>ڕۆژ</span><input id="edWd" value="${esc(wday(r&&r.date||today()))}" readonly tabindex="-1"></label>
 <label class="wide"><span>بابەت</span><input name="sub" value="${g('sub')}" autocomplete="off"></label>
@@ -448,15 +450,15 @@ async function runAI(){const box=document.getElementById('aist');if(!box||!ed||!
   try{const v=await aiRead(ed.blob);if(ed!==me_)return;const f=document.getElementById('rf');if(!f)return;
     const put=(k,val)=>{const el=f.elements[k];if(el&&val&&!el.value.trim())el.value=val};
     put('no',v.no);put('sub',v.sub);put('usd',v.usd?fmt(v.usd):'');put('iqd',v.iqd?fmt(v.iqd):'');put('note',v.note);
-    if(v.date&&!ed.dateTouched){f.elements.date.value=v.date;document.getElementById('edWd').value=wday(v.date)}
+    if(!ed.dateTouched){f.elements.date.value=v.date||today();document.getElementById('edWd').value=wday(f.elements.date.value)}
     const miss=[!v.usd&&!v.iqd?'پارە':'',!v.date?'بەروار (ئەمڕۆ دانرا)':'',!v.no?'ژمارەی وەسڵ':''].filter(Boolean);
     box.className='aist '+(miss.length?'bad':'ok');box.textContent=miss.length?`AI خوێندییەوە، بەڵام ئەمانەی نەناسییەوە: ${miss.join('، ')}. بە دەست بنووسە.`:'AI ناسییەوە — پێش پاشەکەوتکردن تەماشای بکە.'}
   catch(e){if(ed!==me_)return;box.className='aist bad';box.textContent=e&&e.code==='not_granted'?'ڕێگە بە AI نەدرا — بە دەست بینووسە.':e&&e.code==='rate_limited'?'AI ئێستا سەرقاڵە، کەمێکی تر هەوڵ بدەرەوە یان بە دەست بینووسە.':'AI: '+(e.message||'هەڵەی پەیوەندی؛ سێرڤەر و API Key بپشکنە')}}
 async function saveR(){const f=document.getElementById('rf');if(!f||!ed)return;const btn=document.getElementById('rsave');
   const pid=f.elements.pid.value,p=proj(pid);if(!p){toast('پرۆژەیەک هەڵبژێرە',1);return}watch(pid);
-  const rec={no:digits(f.elements.no.value).trim(),date:f.elements.date.value||today(),sub:f.elements.sub.value.trim(),usd:num(f.elements.usd.value),iqd:num(f.elements.iqd.value),note:f.elements.note.value.trim()};
+  const rec={proofStatus:f.elements.proofStatus.value,no:digits(f.elements.no.value).trim(),date:f.elements.date.value||today(),sub:f.elements.sub.value.trim(),usd:num(f.elements.usd.value),iqd:num(f.elements.iqd.value),note:f.elements.note.value.trim()};
   if(rec.usd<0||rec.iqd<0){toast('بڕی وەسڵ نابێت سالب بێت',1);return}
-  if(!rec.no&&!rec.sub&&!rec.usd&&!rec.iqd&&!ed.blob){toast('هیچ زانیارییەک نەنووسراوە',1);return}
+  if(!rec.no&&!rec.sub&&!rec.usd&&!rec.iqd&&!ed.blob&&!ed.old?.img){toast('هیچ زانیارییەک نەنووسراوە',1);return}
   const keepId=ed.id&&ed.origPid===pid?ed.id:null;
   const d=dups(pid,rec,keepId);
   if(d.length&&ed.force!==JSON.stringify(rec)){ed.force=JSON.stringify(rec);document.getElementById('warn').innerHTML=d.map(x=>`<p>ئاگاداری: ${esc(x)}</p>`).join('');btn.textContent='هەر پاشەکەوتی بکە';btn.classList.add('danger');return}
@@ -556,7 +558,7 @@ function xlsx(p){return job('ئامادەکردنی Excel…',async()=>{await li
 const EXPORT_SECTIONS=[['s','شیتەکان'],['f','فاینال'],['w','کرێکاران'],['a','سولفە'],['x','کاری زیادە'],['i','وێنەی وەسڵەکان']];
 function exportDialog(format='pdf'){openModal(`<h2>دەرکردنی فایل</h2><label>جۆری فایل</label><select id="exFormat"><option value="pdf">PDF</option><option value="xlsx">Excel (.xlsx)</option><option value="docx">Word (.docx)</option></select><div style="display:grid;gap:12px;margin:16px 0">${EXPORT_SECTIONS.map(([k,l])=>`<label><input type="checkbox" data-ex="${k}" ${format==='images'?(k==='i'?'checked':''):'checked'}> ${l}</label>`).join('')}</div><div class="acts"><button class="btn pri" data-act="exportRun">دەرکردنی فایل</button><button class="btn" data-act="close">داخستن</button></div>`);document.getElementById('exFormat').value=format==='images'?'pdf':format}
 function exportData(p,sel){const o=watch(p.id),out=[],add=(key,title,headers,rows)=>out.push({key,title,headers,rows});
-if(sel.includes('s'))for(let n=1;n<=sheetCount(p);n++){const rows=sheetRows(p.id,n),t=sum(rows.filter(Boolean));add('s','شیت '+n,['#','ژمارەی وەسڵ','بەروار','بابەت','USD','IQD','تێبینی'],[...rows.map((r,i)=>r?[i+1,r.no,r.date,r.sub,num(r.usd),num(r.iqd),r.note||'']:[i+1,'','','','','','']),['','','','کۆی شیت',t.usd,t.iqd,'']])}
+if(sel.includes('s'))for(let n=1;n<=sheetCount(p);n++){const rows=sheetRows(p.id,n),t=sum(rows.filter(Boolean));add('s','شیت '+n,['#','ژمارەی وەسڵ','بەروار','بابەت','USD','IQD','تێبینی','دۆخی وەسڵ'],[...rows.map((r,i)=>r?[i+1,r.no,r.date,r.sub,num(r.usd),num(r.iqd),r.note||'',proofLabel(r.proofStatus)]:[i+1,'','','','','','','']),['','','','کۆی شیت',t.usd,t.iqd,'','']])}
 if(sel.includes('f'))add('f','فاینال',['بەش','ژمارە','USD','IQD',reportCur(p)],finalRows(p).map(r=>[r.l,r.c,r.usd,r.iqd,conv(p,r)]));
 if(sel.includes('w'))add('w','کرێکاران',['حەفتە','بەروار','ناو','ژمارە','کرێی تاک','نان','هاتوچۆ','دڕێل','کۆمپرەسەر','زیادە','کۆ','دراو'],o.w.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(w=>[weekStart(w.date),w.date,w.name,workerCount(w),num(w.wage),num(w.food),num(w.tr),num(w.drill),num(w.compressor),num(w.extra),workerTotal(w),w.cur.toUpperCase()]));
 for(const [k,title] of [['a','سولفە'],['x','کاری زیادە']])if(sel.includes(k)){const t=sum(o[k]);add(k,title,['بەروار','بابەت / ناو','USD','IQD','تێبینی'],[...o[k].map(r=>[r.date,r.name||r.sub,num(r.usd),num(r.iqd),r.note||'']),['','کۆی گشتی',t.usd,t.iqd,'']])}
@@ -617,7 +619,7 @@ document.addEventListener('click',async e=>{
     case'waAdd':waItems.push({no:'',date:today(),sub:'',usd:0,iqd:0,note:''});outRender();break;
     case'waCheck':outRender();break;
     case'waSave':{const pid=waPid;if(!proj(pid)){toast('پرۆژەیەک هەڵبژێرە',1);break}b.disabled=true;const res=new Set();let s0=lastSheet(pid),n=0,maxS=1;
-      for(const it of waItems){const pos=alloc(pid,s0,res);res.add(pos.sheet+':'+pos.slot);maxS=Math.max(maxS,pos.sheet);if(await W(S.set(`projects/${pid}/r`,uid(),{no:it.no||'',date:it.date||today(),sub:it.sub||'',usd:num(it.usd),iqd:num(it.iqd),note:it.note||'',sheet:pos.sheet,slot:pos.slot,img:'',t:Date.now()+n,by:me})))n++}
+      for(const it of waItems){const pos=alloc(pid,s0,res);res.add(pos.sheet+':'+pos.slot);maxS=Math.max(maxS,pos.sheet);if(await W(S.set(`projects/${pid}/r`,uid(),{no:it.no||'',date:it.date||today(),sub:it.sub||'',usd:num(it.usd),iqd:num(it.iqd),note:it.note||'',proofStatus:'unknown',sheet:pos.sheet,slot:pos.slot,img:'',t:Date.now()+n,by:me})))n++}
       await bump(pid,maxS);toast(`${n} وەسڵ چووە ناو «${proj(pid).name}»`);waItems=[];waText='';lastPid=pid;Object.assign(st,{view:'project',pid,tab:'sheets',sheet:0});render();break}
   }});
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='rf')saveR();else if(e.target.dataset.f==='gen')saveGen(e.target)});
@@ -629,7 +631,7 @@ document.addEventListener('change',async e=>{const t=e.target;
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='wa')waText=t.value;
   else if(t.dataset&&t.dataset.wi!=null){const it=waItems[+t.dataset.wi];if(it)it[t.dataset.k]=t.dataset.k==='usd'||t.dataset.k==='iqd'?num(t.value):t.value}
-  else if(ed&&t.closest('#rf')){if(t.name==='date'){ed.dateTouched=1;const w=document.getElementById('edWd');if(w)w.value=wday(t.value)}
+  else if(ed&&t.closest('#rf')){if(t.name==='date'){ed.dateTouched=1;const w=document.getElementById('edWd');if(w)w.value=wday(t.value||today())}
     if(ed.force){ed.force=0;const b=document.getElementById('rsave');b.textContent='پاشەکەوتکردن';b.classList.remove('danger');document.getElementById('warn').innerHTML=''}}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!modal.hidden)closeModal()});
 
