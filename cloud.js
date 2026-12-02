@@ -43,4 +43,7 @@ function billingUI(u){
  const license=document.createElement('p');body.prepend(license);const unsub2=onSnapshot(doc(db,'subscriptions',u.uid),d=>{const v=d.data();license.textContent=v&&(v.plan==='lifetime'||v.expiresAt>Date.now())?'Active — '+v.plan:'مۆڵەت چالاک نییە'},e=>license.textContent=e.message);stopBilling=()=>{unsub();unsub2()};
  form.onsubmit=async e=>{e.preventDefault();const v=new FormData(form);const plan=v.get('plan');try{await setDoc(req,{email:u.email,phone:v.get('phone'),method:v.get('method'),plan,amount:prices[plan],reference:v.get('reference'),status:'pending',createdAt:serverTimestamp()});form.reset()}catch(e){alert(e.message)}};
 }
-authReady?.then(()=>onAuthStateChanged(auth,billingUI));
+authReady?.then(()=>onAuthStateChanged(auth,async u=>{
+ if(!u){billingUI(null);return}
+ try{await u.reload();await u.getIdToken(true);if(auth.currentUser?.uid===u.uid)billingUI(auth.currentUser)}catch(e){billingUI(u);console.warn('Billing auth refresh',e.code)}
+}));
