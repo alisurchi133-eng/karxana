@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getFirestore,doc,getDocFromServer,runTransaction} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendEmailVerification,onAuthStateChanged,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {getFirestore,doc,getDocFromServer,runTransaction,collection,onSnapshot,setDoc,writeBatch,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 let auth,db,user,authReady,rev=null,base='',busy=false,timer,ready=false;
 const status=s=>{const e=panel.querySelector("#cloudStatus");e.textContent=s;e.hidden=!!user&&!/CONFLICT|نەکرا|وەستاوە|داتای نوێ|داتا زۆرە|Firebase:/.test(s)&&!s.startsWith("Cloud: auth/")&&!s.startsWith("Cloud: permission-")};
 const data=()=>JSON.stringify(window.KarkhanaLocal.read());
@@ -20,3 +20,27 @@ window.addEventListener('karxana-save',()=>{clearTimeout(timer);timer=setTimeout
 
 // Supply a fresh Firebase ID token to the authenticated receipt API.
 window.KarkhanaCloud = Object.freeze({ async getIdToken(){ await authReady; await auth.authStateReady(); if(!auth.currentUser) throw new Error('تکایە سەرەتا بچۆ ژوورەوە'); return auth.currentUser.getIdToken(); } });
+
+const billing=document.createElement('details');billing.style.cssText='padding:12px;border:1px solid #888;border-radius:12px;margin:8px 0';panel.append(billing);
+let stopBilling=()=>{};
+const prices={monthly:20,yearly:150,lifetime:400};
+function billingUI(u){
+ stopBilling();billing.replaceChildren();billing.hidden=!u;if(!u)return;
+ const summary=document.createElement('summary');summary.textContent='KARKHANA PRO';billing.append(summary);
+ const body=document.createElement('div');billing.append(body);
+ const admin=u.email==='alisurchi133@gmail.com'&&u.emailVerified;
+ if(!u.emailVerified){const b=document.createElement('button');b.textContent='پشتڕاستکردنەوەی ئیمەیل';b.onclick=async()=>{try{await sendEmailVerification(u);alert('ئیمەیلی پشتڕاستکردنەوە نێردرا؛ دوای پشتڕاستکردنەوە پەڕەکە نوێ بکەوە')}catch(e){alert(e.message)}};body.append(b);return}
+ if(admin){
+ const list=document.createElement('div');body.append(list);
+ stopBilling=onSnapshot(collection(db,'paymentRequests'),snap=>{
+ list.replaceChildren();summary.textContent='Admin — 🔔 '+snap.docs.filter(d=>d.data().status==='pending').length;
+ for(const d of snap.docs){const p=d.data();const row=document.createElement('div');row.style.cssText='padding:10px;border-bottom:1px solid #888';const info=document.createElement('p');info.textContent=[p.email,p.phone,p.method,p.plan,'$'+p.amount,p.reference,p.status].join(' | ');row.append(info);
+ if(p.status==='pending')for(const approve of [true,false]){const b=document.createElement('button');b.textContent=approve?'Confirm':'Reject';b.onclick=async()=>{if(!confirm(b.textContent+' '+p.email))return;b.disabled=true;try{await runTransaction(db,async t=>{const req=await t.get(d.ref);if(req.data()?.status!=='pending')throw Error('Already processed');const q=req.data();const license=doc(db,'subscriptions',d.id);const old=await t.get(license);if(approve){const start=Math.max(Date.now(),Number(old.data()?.expiresAt)||0);const lifetime=q.plan==='lifetime'||old.data()?.plan==='lifetime';t.set(license,{email:q.email,plan:lifetime?'lifetime':q.plan,expiresAt:lifetime?null:start+(q.plan==='monthly'?30:365)*86400000,updatedAt:serverTimestamp()});}t.update(d.ref,{status:approve?'approved':'rejected'});});}catch(e){alert(e.message)}finally{b.disabled=false}};row.append(b)}list.append(row)}
+ },e=>{list.textContent=e.message});return}
+ const state=document.createElement('p');body.append(state);
+ const form=document.createElement('form');form.innerHTML='<label>پلان<select name="plan"><option value="monthly">Monthly $20</option><option value="yearly">Yearly $150</option><option value="lifetime">Lifetime $400</option></select></label><label>ژمارە تەلەفۆنی پارەدەر<input name="phone" type="tel" required minlength="7" maxlength="25"></label><label>پارەدان<select name="method"><option>FIB</option><option>Qi</option></select></label><label>Transaction ID<input name="reference" required maxlength="200"></label><button type="submit">ناردنی داواکاری</button>';body.append(form);
+ const req=doc(db,'paymentRequests',u.uid);const unsub=onSnapshot(req,d=>{state.textContent=d.exists()?d.data().status:'';form.hidden=d.data()?.status==='pending'},e=>state.textContent=e.message);
+ const license=document.createElement('p');body.prepend(license);const unsub2=onSnapshot(doc(db,'subscriptions',u.uid),d=>{const v=d.data();license.textContent=v&&(v.plan==='lifetime'||v.expiresAt>Date.now())?'Active — '+v.plan:'مۆڵەت چالاک نییە'},e=>license.textContent=e.message);stopBilling=()=>{unsub();unsub2()};
+ form.onsubmit=async e=>{e.preventDefault();const v=new FormData(form);const plan=v.get('plan');try{await setDoc(req,{email:u.email,phone:v.get('phone'),method:v.get('method'),plan,amount:prices[plan],reference:v.get('reference'),status:'pending',createdAt:serverTimestamp()});form.reset()}catch(e){alert(e.message)}};
+}
+authReady?.then(()=>onAuthStateChanged(auth,billingUI));
