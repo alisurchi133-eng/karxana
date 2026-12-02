@@ -90,3 +90,19 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  };
  team.hidden=true;
  setInterval(refreshTeam,1000);
+
+ // Invite code UI; redemption is atomic and does not unlock private backups.
+ const inviteBox=document.createElement('details');
+ inviteBox.innerHTML='<summary>Become Admin — بوون بە سەرپەرشتیار</summary><form><label>کۆدی بانگهێشت<input name="code" required autocomplete="off"></label><button>پەیوەستبوون</button></form><p role="status"></p>';
+ panel.append(inviteBox);
+ const inviteStatus=inviteBox.querySelector('p');
+ inviteBox.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();const u=auth?.currentUser;
+ if(!u?.emailVerified){inviteStatus.textContent='سەرەتا بچۆ ژوورەوە و ئیمەیڵ پشتڕاست بکەرەوە';return}
+ const code=e.currentTarget.elements.code.value.trim().toUpperCase().replace(/^KH-/,'');
+ if(!/^[A-F0-9]{32}$/.test(code)){inviteStatus.textContent='کۆد نادروستە';return}
+ try{await runTransaction(db,async t=>{const ir=doc(db,'teamInvites',code),lr=doc(db,'teamLinks',u.uid),i=await t.get(ir),l=await t.get(lr);if(l.exists())throw Error('Already linked');const v=i.data();if(!v||v.used||v.owner===u.uid||v.expiresAt.toMillis()<=Date.now())throw Error('Invalid invite');t.set(lr,{owner:v.owner,code});t.update(ir,{used:true,usedBy:u.uid})});inviteStatus.textContent='بانگهێشت تۆمار کرا؛ حساباتی هاوبەش هێشتا ئامادە نییە'}catch(e){inviteStatus.textContent=e.message}
+ };
+ const makeInvite=document.createElement('button');makeInvite.type='button';makeInvite.textContent='Add Admin — دروستکردنی کۆد';team.prepend(makeInvite);
+ const generated=document.createElement('p');makeInvite.after(generated);
+ makeInvite.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!u?.emailVerified)return;const code=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();try{await setDoc(doc(db,'teamInvites',code),{owner:u.uid,createdAt:serverTimestamp(),expiresAt:new Date(Date.now()+86300000),used:false,allProjects:true,projects:[]});generated.textContent='KH-'+code;await navigator.clipboard.writeText('KH-'+code).catch(()=>{})}catch(e){generated.textContent=e.message}};
