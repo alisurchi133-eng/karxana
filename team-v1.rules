@@ -1,0 +1,35 @@
+// Staging fragment: merge inside existing /databases/{database}/documents match.
+// Do not deploy standalone. Existing privateBackups rules remain unchanged.
+function teamVerified() {
+  return request.auth != null && request.auth.token.email_verified == true;
+}
+function teamOwnerActive(owner) {
+  let sub = /databases/$(database)/documents/subscriptions/$(owner);
+  let trial = /databases/$(database)/documents/trials/$(owner);
+  return (exists(sub) && (get(sub).data.plan == 'lifetime' || (get(sub).data.expiresAt is int && get(sub).data.expiresAt > request.time.toMillis()))) ||
+    (exists(trial) && request.time < get(trial).data.startedAt + duration.value(24,'h'));
+}
+function teamMember(owner, project) {
+  let invite = /databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email);
+  return teamVerified() && teamOwnerActive(owner) && exists(invite) &&
+    get(invite).data.enabled == true &&
+    (get(invite).data.allProjects == true || project in get(invite).data.projects);
+}
+match /teams/{owner}/members/{email} {
+  allow read: if teamVerified() && (request.auth.uid == owner || request.auth.token.email == email);
+  allow create, update: if teamVerified() && request.auth.uid == owner &&
+    teamOwnerActive(owner) && request.resource.data.keys().hasOnly(['enabled','allProjects','projects']) &&
+    request.resource.data.enabled is bool && request.resource.data.allProjects is bool &&
+    request.resource.data.projects is list;
+  allow delete: if teamVerified() && request.auth.uid == owner;
+}
+match /teams/{owner}/projects/{project}/submissions/{receipt} {
+  allow read: if teamVerified() && (request.auth.uid == owner || teamMember(owner,project));
+  allow create: if teamMember(owner,project) &&
+    request.resource.data.keys().hasOnly(['authorUid','authorEmail','createdAt','receipt']) &&
+    request.resource.data.authorUid == request.auth.uid &&
+    request.resource.data.authorEmail == request.auth.token.email &&
+    request.resource.data.createdAt == request.time &&
+    request.resource.data.receipt is map;
+  allow update, delete: if false;
+}
