@@ -169,6 +169,7 @@ main{max-width:1320px}
 }
 
 body{background:#101010!important;color:#f4f4f4!important}.top{background:#1c1c1c!important}.dash{max-width:740px;margin:20px auto;background:#1c1c1c;border:1px solid #383838;border-radius:20px;padding:18px}.dash.wide{max-width:1100px}.dash h1{margin:0;font-size:25px}.dash small{color:#aaa}.dash hr{border:0;border-top:1px solid #393939;margin:18px 0}.homebuttons{display:grid;gap:12px}.tile,.folderrow{background:#202020!important;color:#fff!important;border:1px solid #414141!important;border-radius:13px;padding:14px;display:flex;align-items:center;gap:10px;cursor:pointer}.homebuttons .tile{flex-direction:row;justify-content:flex-start;min-height:62px}.homebuttons .tileicon,.folderrow>span:first-child{color:#00bf63}.tileicon{font-size:25px;line-height:1}.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tiles .tile{flex-direction:column;justify-content:center;min-height:88px;text-align:center}.tile:hover,.folderrow:hover{border-color:#00bf63!important}.balance{border:1px solid #414141;border-radius:12px;padding:14px;margin:8px 0;display:grid;gap:8px}.balance b{font-size:24px;direction:ltr;text-align:right}.green{color:#00bf63}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.two .balance{background:#252525;border:0}.dashhead{display:flex;gap:8px;align-items:center}.dashhead>div{flex:1;min-width:0;overflow-wrap:anywhere}.folderrow{width:100%;margin:10px 0;text-align:right}.folderrow div{flex:1;display:grid;gap:4px}.folderrow>span{font-size:24px}@media(max-width:500px){.dash{padding:12px;margin:8px auto}.tiles .tile{padding:8px;font-size:12px}.balance b{font-size:20px}}
+.gal figure.missing-proof figcaption {background:#fce7ef;color:#542638;} .gal figure.missing-proof figcaption .muted {color:#80465c;}
 tr.missing-proof > td {background:#fce7ef !important;color:#542638 !important;} tr.missing-proof > td .muted {color:#80465c !important;}
 </style>
 <style>#accountPanel{margin-bottom:16px;border-bottom:1px solid #393939;padding-bottom:12px}.account-actions{display:grid;gap:8px}.account-actions button,#accountForm button{background:#14271e;color:#eee;border:1px solid #285d48;border-radius:12px;padding:14px;font:inherit;cursor:pointer}.account-actions button[hidden]{display:none}#accountPanel small{display:block;margin-top:8px}#accountDialog{background:#202020;color:#fff;border:1px solid #285d48;border-radius:16px;width:min(90vw,380px);padding:20px}#accountDialog::backdrop{background:#0009}#accountForm label{display:grid;gap:6px;margin:12px 0}#accountForm input{width:100%;box-sizing:border-box;padding:12px;background:#111;color:white;border:1px solid #555;border-radius:8px}#accountError{color:#ff8888}</style></head>
@@ -289,16 +290,24 @@ Return ONLY a JSON object: {"receiptNo":string,"date":"YYYY-MM-DD" or "","subjec
 - note: anything uncertain, in Kurdish, else "".`;
 const PR_W=(d,t)=>`Below are WhatsApp messages about daily work expenses for a construction factory in Kurdistan (Kurdish Sorani, Arabic or English). Today is ${d}.
 Extract every expense or receipt as an item. Return ONLY JSON: {"items":[{"receiptNo":string,"date":"YYYY-MM-DD" or "","subject":string,"usd":number,"iqd":number,"note":string}]}
+Date: use YYYY-MM-DD only when the year is explicit. Use MM-DD when the month and day are clear but the year is absent or uncertain. Use an empty string if the month or day is unclear. Preserve historical years.
 Rules: WhatsApp header lines like [28/11/2026, 13:05] or 28/11/2026 give the date of the lines after them (day first). "هەزار"/"ألف"/"الف" after a number means ×1000 dinar (25 هەزار = 25000 iqd). "ورقة"/"وەرەقە" means 100 USD each. $, دۆلار, دولار = usd. Dinar or large numbers without currency = iqd. Receipt numbers follow words like وەسڵ، وصل، رقم or #. subject = short Kurdish description. Skip greetings and lines without money. Numbers without commas.
 
 MESSAGES:
 ${t}`;
-function clean(v){v=v||{};return{no:digits(String(v.receiptNo??'')).trim(),date:/^\d{4}-\d\d-\d\d$/.test(v.date||'')?v.date:'',sub:String(v.subject??'').trim(),usd:num(v.usd),iqd:num(v.iqd),note:String(v.note??'').trim()}}
+function aiDate(value, fallback=today()){
+  let date=digits(String(value??'')).trim();
+  if (/^\d{2}-\d{2}$/.test(date)) date=fallback.slice(0,4)+'-'+date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return '';
+  const parsed=new Date(date+'T00:00:00Z');
+  return Number.isFinite(+parsed)&&parsed.toISOString().slice(0,10)===date?date:'';
+}
+function clean(v){v=v||{};return{no:digits(String(v.receiptNo??'')).trim(),date:aiDate(v.date),sub:String(v.subject??'').trim(),usd:num(v.usd),iqd:num(v.iqd),note:String(v.note??'').trim()}}
 async function aiRead(blob){const data=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(blob)});const hosted=location.origin==='https://alisurchi133-eng.github.io';const headers={'Content-Type':'application/json'};if(hosted){if(!window.KarkhanaCloud)throw new Error('Cloud هێشتا ئامادە نییە');headers.Authorization='Bearer '+await window.KarkhanaCloud.getIdToken()}const res=await fetch(hosted?'https://karxana-api.alisurchi133.workers.dev/api/receipt':'/api/receipt',{method:'POST',headers,body:JSON.stringify({image:data})});const v=await res.json();if(!res.ok)throw new Error(v.error||'AI error');return clean(v)}
 function simpleParse(t){let cur='';const out=[];const re=/(\d[\d,]*(?:\.\d+)?)\s*(\$|دۆلار|دولار|usd|هەزار|ھەزار|الف|ألف|ئەلف|دینار|دينار|iqd|د\.ع)?/gi;
   for(let line of digits(t).split(/\n+/)){line=line.trim();if(!line)continue;
-    const dm=line.match(/^\[?(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
-    if(dm){let[,d,m,y]=dm;if(y.length===2)y='20'+y;const iso=`${y}-${m.padStart(2,'0')}-${d.padStart(2,'0')}`;if(!isNaN(Date.parse(iso)))cur=iso;line=line.slice(dm[0].length).replace(/^[,\s]*\d{1,2}:\d\d(?::\d\d)?\s*(?:[AP]M|ص|م)?\s*\]?\s*-?\s*/i,'');const c=line.indexOf(':');if(c>-1&&c<40)line=line.slice(c+1)}
+    const dm=line.match(/^\[?(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{4}|\d{2}))?(?=$|[\s,\]:])/);
+    if(dm){let[,d,m,y]=dm;if(y?.length===2)y='20'+y;cur=aiDate((y?y+'-':'')+m.padStart(2,'0')+'-'+d.padStart(2,'0'));line=line.slice(dm[0].length).replace(/^[,\s]*\d{1,2}:\d\d(?::\d\d)?\s*(?:[AP]M|ص|م)?\s*\]?\s*-?\s*/i,'');const c=line.indexOf(':');if(c>-1&&c<40)line=line.slice(c+1)}
     line=line.replace(/\$\s*(\d[\d,.]*)/g,'$1$');
     const nm=line.match(/(?:وەسڵ|وەسل|وصل|وسل|#|رقم)\s*[:.\-]?\s*(\d+)/i);let no='';if(nm){no=nm[1];line=line.replace(nm[0],' ')}
     let m,best=null;re.lastIndex=0;
@@ -330,7 +339,7 @@ function vSheets(p,o){const n=sheetCount(p);if(!st.sheet||st.sheet>n)st.sheet=la
   return`<div class="chips">${range(n).map(i=>`<button class="chip${i===s?' on':''}" data-act="sheet" data-v="${i}">شیت ${i}<small>${o.r.filter(r=>r.sheet===i).length}/${PER}</small></button>`).join('')}<button class="chip add" data-act="addSheet">+ شیتی نوێ</button></div>
 <div class="bar"><button class="btn pri" data-act="addR">+ وەسڵ لە شیت ${s}</button><label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:16px">وێنەی وەسڵ<input type="file" accept="image/*" data-pick hidden></label><button class="btn" data-act="organize">ڕێکخستن بەپێی بەروار</button></div>
 <div class="scroll"><table class="led"><thead><tr><th>#</th><th>ژمارەی وەسڵ</th><th>بەروار</th><th>بابەت</th><th class="n">دۆلار</th><th class="n">دینار</th><th>وێنە</th></tr></thead><tbody>
-${rows.map((r,i)=>r?`<tr data-act="editR" data-id="${esc(r.id)}" class="${fl.no[r.id]?'dupn':fl.m[r.id]?'dupm':''}${['none','image'].includes(r.proofStatus)?' missing-proof':''}"><td class="i">${i+1}</td><td>${esc(r.no)}<span class="muted" style="display:block;font-size:11px">${esc(proofLabel(r.proofStatus))}</span>${fl.no[r.id]?'<em class="tag r">وەسڵی دووبارە</em>':fl.m[r.id]?'<em class="tag a">پارەی دووبارە؟</em>':''}</td><td class="d">${esc(r.date)}</td><td>${esc(r.sub)}${r.note?` <span class="muted">— ${esc(r.note)}</span>`:''}</td><td class="n">${num(r.usd)?fmt(r.usd):''}</td><td class="n">${num(r.iqd)?fmt(r.iqd):''}</td><td>${r.img?`<img class="th" alt="وێنەی وەسڵ" data-src="${esc(p.id)}|${esc(r.img)}">`:''}</td></tr>`:`<tr class="emp" data-act="emptyR" data-n="${i+1}"><td class="i">${i+1}</td><td colspan="6">بەتاڵ</td></tr>`).join('')}
+${rows.map((r,i)=>r?`<tr data-act="editR" data-id="${esc(r.id)}" class="${fl.no[r.id]?'dupn':fl.m[r.id]?'dupm':''}${missingProof(r)?' missing-proof':''}"><td class="i">${i+1}</td><td>${esc(r.no)}<span class="muted" style="display:block;font-size:11px">${esc(proofLabel(r.proofStatus))}</span>${fl.no[r.id]?'<em class="tag r">وەسڵی دووبارە</em>':fl.m[r.id]?'<em class="tag a">پارەی دووبارە؟</em>':''}</td><td class="d">${esc(r.date)}</td><td>${esc(r.sub)}${r.note?` <span class="muted">— ${esc(r.note)}</span>`:''}</td><td class="n">${num(r.usd)?fmt(r.usd):''}</td><td class="n">${num(r.iqd)?fmt(r.iqd):''}</td><td>${r.img?`<img class="th" alt="وێنەی وەسڵ" data-src="${esc(p.id)}|${esc(r.img)}">`:''}</td></tr>`:`<tr class="emp" data-act="emptyR" data-n="${i+1}"><td class="i">${i+1}</td><td colspan="6">بەتاڵ</td></tr>`).join('')}
 </tbody><tfoot><tr><td colspan="4">کۆی شیت ${s}</td><td class="n">${fmt(t.usd)} $</td><td class="n">${fmt(t.iqd)} د.ع</td><td></td></tr></tfoot></table></div>`}
 
 function vFinal(p){const c=calc(p),R=finalRows(p),cv=conv(p,c.B);
@@ -360,7 +369,7 @@ function openWeek(pid,k){
  const dateAt=(d,i)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+i);return x.toISOString().slice(0,10)};
  const fields=[{k:'pid',l:'پرۆژە',type:'select',opts:projects.map(p=>[p.id,p.name])},{k:'sheet',l:'شیت (٠ = ئۆتۆماتیک)',type:'num',def:0},{k:'no',l:'ژمارەی وەسڵ (ئیختیاری)'},{k:'start',l:'بەرواری شەممە',type:'date'},{k:'end',l:'کۆتایی حەفتە',type:'select',opts:[['thu','پێنجشەممە'],['fri','هەینی']]}];
  const rows=Array.from({length:7},(_,i)=>{const a=existing.filter(w=>w.date===dateAt(start,i));return a.length?a:[{date:dateAt(start,i),count:0,cur:'iqd'}]}).flat();
- const html=`<div class="scroll"><table class="led"><thead><tr><th>ڕۆژ</th>${labels.map(l=>`<th>${l}</th>`).join('')}<th>دراو</th><th>کۆ</th></tr></thead><tbody>${rows.map((w,i)=>`<tr data-week-row="${i}" data-offset="${Math.round((new Date(w.date+'T12:00:00Z')-new Date(start+'T12:00:00Z'))/86400000)}"><td class="wkday">${esc(wday(w.date))}</td>${keys.map(key=>`<td><input style="width:85px;min-width:65px" type="number" min="0" step="${key==='count'?1:'any'}" name="wk${i}_${key}" value="${num(key==='count'?workerCount(w):w[key])}"></td>`).join('')}<td><select name="wk${i}_cur"><option value="iqd" ${w.cur!=='usd'?'selected':''}>IQD</option><option value="usd" ${w.cur==='usd'?'selected':''}>USD</option></select></td><td class="wkTotal"></td></tr>`).join('')}</tbody></table></div><h3 id="wkTotal"></h3>`;
+ const html=`${voiceControls('week')}<div class="scroll"><table class="led"><thead><tr><th>ڕۆژ</th>${labels.map(l=>`<th>${l}</th>`).join('')}<th>دراو</th><th>کۆ</th></tr></thead><tbody>${rows.map((w,i)=>`<tr data-week-row="${i}" data-offset="${Math.round((new Date(w.date+'T12:00:00Z')-new Date(start+'T12:00:00Z'))/86400000)}"><td class="wkday">${esc(wday(w.date))}</td>${keys.map(key=>`<td><input style="width:85px;min-width:65px" type="number" min="0" step="${key==='count'?1:'any'}" name="wk${i}_${key}" value="${num(key==='count'?workerCount(w):w[key])}"></td>`).join('')}<td><select name="wk${i}_cur"><option value="iqd" ${w.cur!=='usd'?'selected':''}>IQD</option><option value="usd" ${w.cur==='usd'?'selected':''}>USD</option></select></td><td class="wkTotal"></td></tr>`).join('')}</tbody></table></div><h3 id="wkTotal"></h3>`;
  formModal('حسابی حەفتانەی کرێکاران',fields,{pid:old?.pid||pid,sheet:old?.sheet||0,no:old?.no||'',start,end:old?.workerEnd||(existing.some(w=>w.date===dateAt(start,6))?'fri':'thu')},v=>{try{
  if(!v.start||weekStart(v.start)!==v.start)throw Error('بەرواری شەممە هەڵبژێرە');
  if(k&&v.start!==k)throw Error('بەرواری حەفتەی تۆمارکراو ناگۆڕدرێت');
@@ -371,7 +380,7 @@ function openWeek(pid,k){
  return postWholeWeek(pid,v.start,v,next,changes);
  }catch(e){toast(e.message,1);return false}},null,html);
  const f=modal.querySelector('form');f.querySelector('.pri').textContent='پاشەکەوتکردن و ناردنی کۆی حەفتە بۆ شیت';if(k)f.elements.start.readOnly=true;
- function readRows(){return rows.map((w,i)=>{const tr=f.querySelector(`[data-week-row="${i}"]`);const a={...w,id:w.id||uid(),name:w.name||'کرێکاران',date:dateAt(f.elements.start.value||start,Number(tr.dataset.offset)),cur:f.elements[`wk${i}_cur`].value};for(const key of keys)a[key]=num(f.elements[`wk${i}_${key}`].value);a.wd=wday(a.date);a.t=w.t||Date.now();return a}).filter(w=>w.count||workerTotal(w));}
+ function readRows(){return rows.map((w,i)=>{const tr=f.querySelector(`[data-week-row="${i}"]`);const a={...w,id:w.id||uid(),name:tr.dataset.name||w.name||'کرێکاران',...(tr.dataset.note?{note:tr.dataset.note}:{}),date:dateAt(f.elements.start.value||start,Number(tr.dataset.offset)),cur:f.elements[`wk${i}_cur`].value};for(const key of keys)a[key]=num(f.elements[`wk${i}_${key}`].value);a.wd=wday(a.date);a.t=w.t||Date.now();return a}).filter(w=>w.count||workerTotal(w));}
  function refresh(){let t={iqd:0,usd:0};rows.forEach((w,i)=>{const a={};for(const key of keys)a[key]=num(f.elements[`wk${i}_${key}`].value);const cur=f.elements[`wk${i}_cur`].value;const total=workerTotal(a);t[cur]+=total;f.querySelector(`[data-week-row="${i}"] .wkTotal`).textContent=fmt(total)+' '+cur.toUpperCase()});f.querySelector('#wkTotal').textContent='کۆی حەفتە: '+money(t.usd,t.iqd)}
  f.addEventListener('input',refresh);refresh();
 }
@@ -387,8 +396,10 @@ ${l.map(x=>`<tr data-act="${act[1]}" data-id="${esc(x.id)}"><td class="d">${esc(
 const vAdv=(p,o)=>simpleList(o,'a','ناو / لە کێ وەرگیراوە',['addA','editA'],'هێشتا هیچ سولفەیەک تۆمار نەکراوە.','سولفەی وەرگیراو');
 const vExtra=(p,o)=>simpleList(o,'x','کارەکە',['addX','editX'],'هێشتا هیچ ئیشێکی زیادە تۆمار نەکراوە.','ئیشی زیادە');
 
+const PROOF_PINK='#fce7ef';
+const missingProof = r => r?.proofStatus==='image'||r?.proofStatus==='none';
 function vImgs(p,o){const l=o.r.filter(r=>r.img).sort(bySlot);
-  return`<div class="bar"><button class="btn pri" data-act="pdfImg">PDFی هەموو وێنەکان (${l.length})</button></div>${l.length?`<div class="gal">${l.map(r=>`<figure data-act="viewImg" data-id="${esc(r.id)}"><img alt="وێنەی وەسڵ" data-src="${esc(p.id)}|${esc(r.img)}"><figcaption>شیت ${r.sheet} · ژ ${r.slot}${r.no?' · وەسڵ '+esc(r.no):''}<br><span class="muted">${esc(money(num(r.usd),num(r.iqd)))}</span></figcaption></figure>`).join('')}</div>`:'<div class="empty">هیچ وێنەیەک هاوپێچ نەکراوە.</div>'}`}
+  return`<div class="bar"><button class="btn pri" data-act="pdfImg">PDFی هەموو وێنەکان (${l.length})</button></div>${l.length?`<div class="gal">${l.map(r=>`<figure class="${missingProof(r)?'missing-proof':''}" data-act="viewImg" data-id="${esc(r.id)}"><img alt="وێنەی وەسڵ" data-src="${esc(p.id)}|${esc(r.img)}"><figcaption>شیت ${r.sheet} · ژ ${r.slot}${r.no?' · وەسڵ '+esc(r.no):''}<br><span class="muted">${esc(money(num(r.usd),num(r.iqd)))}</span></figcaption></figure>`).join('')}</div>`:'<div class="empty">هیچ وێنەیەک هاوپێچ نەکراوە.</div>'}`}
 
 function vCapture(){return`<h1>وێنەی وەسڵ</h1><p class="muted">وێنە بگرە یان ئەپلۆدی بکە. AI بە سێرڤەری Gemini کار دەکات؛ پێش سەیڤکردن داتا بپشکنە. ئەگەر بەروار نەنووسرابوو، بەرواری ئەمڕۆ دادەنرێت.</p>
 <div class="caps"><label class="big">وێنە بگرە<small>کامێرا</small><input type="file" accept="image/*" capture="environment" data-pick hidden></label><label class="big">ئەپلۆدی وێنە<small>سکرینشۆت یان وێنەی کۆن، کاتێک وەسڵی فیزیکی نییە</small><input type="file" accept="image/*" data-pick hidden></label><button class="big" data-act="manual">نووسینی دەستی<small>بێ وێنە</small></button></div>
@@ -411,8 +422,8 @@ function render(){const v=st.view;document.querySelectorAll('nav [data-act=nav]'
   hydrate(app)}
 
 /* ---------- modals ---------- */
-function openModal(h){modal.innerHTML=`<div class="box" role="dialog" aria-modal="true">${h}</div>`;modal.hidden=false;const f=modal.querySelector('input:not([type=file]),select,textarea');if(f&&matchMedia('(min-width:700px)').matches)f.focus()}
-function closeModal(){modal.hidden=true;modal.innerHTML='';ed=null;fm=null;if(askRes){askRes(false);askRes=null}}
+function openModal(h){stopVoice();modal.innerHTML=`<div class="box" role="dialog" aria-modal="true">${h}</div>`;modal.hidden=false;const f=modal.querySelector('input:not([type=file]),select,textarea');if(f&&matchMedia('(min-width:700px)').matches)f.focus()}
+function closeModal(){stopVoice();modal.hidden=true;modal.innerHTML='';ed=null;fm=null;if(askRes){askRes(false);askRes=null}}
 function ask(msg,yes){return new Promise(res=>{closeModal();askRes=res;openModal(`<h2>دڵنیایت؟</h2><p>${esc(msg)}</p><div class="acts"><button class="btn danger" data-ans="1">${esc(yes||'بەڵێ')}</button><button class="btn" data-ans="0">نەخێر</button></div>`)})}
 function field(f,v){const val=v??(f.def??'');let inp;
   if(f.type==='select')inp=`<select name="${f.k}">${f.opts.map(([k,l])=>`<option value="${esc(k)}"${String(k)===String(val)?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
@@ -436,6 +447,7 @@ function openR(o){if(!projects.length){toast('سەرەتا پرۆژەیەک در
   openModal(`<form id="rf" novalidate><h2>${r?`وەسڵی شیت ${r.sheet}، ژمارە ${r.slot}`:'وەسڵی نوێ'}</h2>
 <div class="imgbox"><img id="edImg" alt="وێنەی وەسڵ" hidden><span id="edNo" class="muted">وێنە هاوپێچ نەکراوە</span><div class="bar" style="margin:0"><label class="btn" style="display:inline-flex;align-items:center;color:var(--ink);font-size:16px">${r&&r.img?'گۆڕینی وێنە':'وێنە زیاد بکە'}<input type="file" accept="image/*" data-edimg hidden></label><button type="button" class="btn" data-act="ai">خوێندنەوە بە AI</button></div></div>
 <p id="aist" class="aist"></p>
+${voiceControls('receipt')}
 <div class="fields">
 <label class="wide"><span>ناردن بۆ پرۆژە</span><select name="pid" data-edpid>${projects.map(p=>`<option value="${esc(p.id)}"${p.id===pid?' selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
 <label><span>شیت</span><select name="sheet">${sheetOpts(pid,sheet)}</select></label>
@@ -482,9 +494,157 @@ async function saveR(){const f=document.getElementById('rf');if(!f||!ed)return;c
   toast(`پاشەکەوت کرا — ${p.name}، شیت ${pos.sheet}، ژمارە ${pos.slot}`+(pos.sheet!==sheet?` (شیت ${sheet} پڕ بوو)`:''));
   closeModal();if(st.view==='project'&&st.pid===pid)st.sheet=pos.sheet;render()}
 
-const workerFields=pid=>[{k:'name',l:'ناوی گرووپ / کرێکار',list:'wnames',def:'کرێکاران'},{k:'count',l:'ژمارەی کرێکاران',type:'num',def:1,req:1},{k:'date',l:'بەروار',type:'date',def:today()},{k:'wage',l:'کرێی ڕۆژانە',type:'num'},{k:'tr',l:'کرێی ڕێ (هاتووچۆ)',type:'num'},{k:'food',l:'نانخواردن',type:'num'},{k:'drill',l:'دڕێل (ئیختیاری)',type:'num'},{k:'compressor',l:'کۆمپرەسەر (ئیختیاری)',type:'num'},{k:'extra',l:'خەرجی زیادە',type:'num'},{k:'cur',l:'دراو',type:'select',opts:[['iqd','دینار'],['usd','دۆلار']],def:'iqd'},{k:'note',l:'تێبینی / جۆری کار',wide:1}];
+const localVoice = () => ['http://localhost:8787','http://127.0.0.1:8787'].includes(location.origin);
+function voiceControls(kind){
+  if(!localVoice())return '';
+  return `<div data-voice="${kind}">
+    <div class="bar"><button type="button" class="btn" data-act="voiceRecord">🎙 تۆمارکردنی دەنگ</button>
+    <label class="btn">فایلی دەنگ<input type="file" data-voice-file accept=".wav,.mp3,.flac,.ogg,.m4a" hidden></label></div>
+    <p class="aist" data-voice-status aria-live="polite"></p>
+    <div data-voice-preview hidden><label>دەقی دەنگ <textarea readonly rows="3"></textarea></label>
+    <div data-voice-fields></div>${kind==='week'?'<label>ڕیزی ڕۆژ<select data-voice-row></select></label>':''}<button type="button" class="btn" data-act="voiceApply" hidden>دڵنیام، بیخەرە فۆرمەکە</button></div>
+  </div>`;
+}
+const voiceFormats={wav:'audio/wav',mp3:'audio/mpeg',flac:'audio/flac',ogg:'audio/ogg',m4a:'audio/mp4'};
+const voiceDrafts=new WeakMap();
+let voiceRecording;
+async function wavRecording(blob){
+  const ctx=new AudioContext();
+  try{
+    const audio=await ctx.decodeAudioData(await blob.arrayBuffer()), samples=audio.getChannelData(0);
+    const bytes=new ArrayBuffer(44+samples.length*2), view=new DataView(bytes);
+    for(const [offset,s] of [[0,'RIFF'],[8,'WAVE'],[12,'fmt '],[36,'data']])
+      for(let i=0;i<s.length;i++)view.setUint8(offset+i,s.charCodeAt(i));
+    view.setUint32(4,bytes.byteLength-8,true);
+    view.setUint32(16,16,true);
+    view.setUint16(20,1,true);
+    view.setUint16(22,1,true);
+    view.setUint32(24,audio.sampleRate,true);
+    view.setUint32(28,audio.sampleRate*2,true);
+    view.setUint16(32,2,true);
+    view.setUint16(34,16,true);
+    view.setUint32(40,samples.length*2,true);
+    for(let i=0;i<samples.length;i++)view.setInt16(44+i*2,Math.max(-1,Math.min(1,samples[i]))*32767,true);
+    return new Blob([bytes],{type:'audio/wav'});
+  }finally{await ctx.close()}
+}
+function stopVoice(){
+  if(!voiceRecording)return;
+  const {recorder,stream,timer}=voiceRecording;
+  clearTimeout(timer);
+  if(recorder.state!=='inactive')recorder.stop();
+  stream.getTracks().forEach(t=>t.stop());
+  voiceRecording=null;
+}
+async function recordVoice(button){
+  if(voiceRecording){stopVoice();return}
+  const box=button.closest('[data-voice]'), status=box.querySelector('[data-voice-status]');
+  const upload=box.querySelector('[data-voice-file]');
+  upload.disabled=true;
+  box.querySelector('[data-voice-preview]').hidden=true;
+  button.disabled=true;
+  let stream;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(!box.isConnected){stream.getTracks().forEach(t=>t.stop());return}
+    const recorder=new MediaRecorder(stream), chunks=[];
+    recorder.ondataavailable=e=>chunks.push(e.data);
+    recorder.onstop=async()=>{
+      if(!box.isConnected)return;
+      button.textContent='🎙 تۆمارکردنی دەنگ';
+      button.disabled=true;
+      try{await transcribeVoice(box,await wavRecording(new Blob(chunks,{type:recorder.mimeType})),voiceFormats.wav)}
+      catch{status.textContent='تۆمارەکە نەخوێندرایەوە. فایلی دەنگ تاقی بکەوە.'}
+      finally{button.disabled=upload.disabled=false}
+    };
+    recorder.start();
+    voiceRecording={recorder,stream,timer:setTimeout(stopVoice,30000)};
+    button.textContent='وەستاندنی تۆمار';
+    status.textContent='دەنگ تۆمار دەکرێت…';
+  }catch{
+    stream?.getTracks().forEach(t=>t.stop());
+    upload.disabled=false;
+    status.textContent='مایکرۆفۆن بەردەست نییە. فایلی دەنگ هەڵبژێرە.';
+  }finally{button.disabled=false}
+}
+async function transcribeVoice(box,file,mime){
+  const status=box.querySelector('[data-voice-status]'), preview=box.querySelector('[data-voice-preview]');
+  const upload=box.querySelector('[data-voice-file]'), record=box.querySelector('[data-act="voiceRecord"]');
+  if(voiceRecording)return;
+  preview.hidden=true;
+  voiceDrafts.delete(box);
+  if(!mime||file.size>10000000||!file.size){status.textContent='فایلی دەنگی گونجاو هەڵبژێرە (تا ١٠ MB).';return}
+  upload.disabled=record.disabled=true;
+  status.textContent='دەنگ دەخوێندرێتەوە…';
+  try{
+    const kind=box.dataset.voice==='week'?'worker':box.dataset.voice;
+    const response=await fetch('/api/voice',{method:'POST',headers:{
+      'Content-Type':mime,'X-Karxana-Record':kind
+    },body:file,signal:AbortSignal.timeout(180000)});
+    const {text,draft}=await response.json();
+    if(!response.ok)throw Error(String(response.status));
+    if(!box.isConnected)return;
+    const fields=kind==='worker'?workerFields():[
+      {k:'no',l:'ژمارەی وەسڵ'},{k:'date',l:'بەروار'},{k:'sub',l:'بابەت'},
+      {k:'usd',l:'USD',type:'num'},{k:'iqd',l:'IQD',type:'num'},{k:'note',l:'تێبینی'}
+    ];
+    const values=fields.flatMap(({k,l,type})=>{
+      let value=draft?.[k];
+      if(k==='date')value=aiDate(value);
+      if(type==='num'&&(!Number.isFinite(value)||value<0||(k==='count'&&(!Number.isInteger(value)||value<1))))return [];
+      if(k==='cur'&&!['iqd','usd'].includes(value))return [];
+      if(typeof value!=='number'&&typeof value!=='string'||value==='')return [];
+      return [{k,l,value}];
+    });
+    const target=box.querySelector('[data-voice-row]');
+    if(target){
+      const form=box.closest('form'), start=form.elements.start.value;
+      const date=values.find(x=>x.k==='date')?.value;
+      const offset=date?(Date.parse(date)-Date.parse(start))/86400000:null;
+      target.replaceChildren(new Option('ڕیز هەڵبژێرە',''));
+      for(const row of form.querySelectorAll('[data-week-row]')){
+        if(offset!==null&&offset!==Number(row.dataset.offset))continue;
+        const day=row.querySelector('.wkday').textContent;
+        target.add(new Option(day+' · '+(Number(row.dataset.weekRow)+1),row.dataset.weekRow));
+      }
+      if(target.options.length===2)target.selectedIndex=1;
+    }
+    voiceDrafts.set(box,values);
+    preview.querySelector('textarea').value=text;
+    preview.querySelector('[data-voice-fields]').innerHTML=values.map(({l,value})=>`<p>${esc(l)} — ${esc(value)}</p>`).join('');
+    preview.querySelector('[data-act="voiceApply"]').hidden=!values.length;
+    preview.hidden=false;
+    status.textContent=values.length?'زانیارییەکان پشکنە پێش پشتڕاستکردنەوە.':'دەقەکە بخوێنەوە و خانەکان بە دەست پڕ بکەرەوە.';
+  }catch(e){
+    status.textContent=e.message==='503'?'خزمەتگوزاریی دەنگ هێشتا ڕێک نەخراوە.':'دەنگ نەخوێندرایەوە. تۆمارێکی کورت و ڕوون تاقی بکەوە.';
+  }finally{upload.disabled=record.disabled=false}
+}
+function applyVoice(box){
+  const form=box.closest('form');
+  const values=voiceDrafts.get(box)||[], target=box.querySelector('[data-voice-row]');
+  if(target){
+    const row=target.value!==''?form.querySelector('[data-week-row="'+target.value+'"]'):null;
+    const date=values.find(x=>x.k==='date')?.value;
+    if(!row||(date&&(Date.parse(date)-Date.parse(form.elements.start.value))/86400000!==Number(row.dataset.offset))){
+      box.querySelector('[data-voice-status]').textContent='ڕیزێکی گونجاو لە هەمان حەفتە هەڵبژێرە.';
+      return;
+    }
+    for(const {k,value} of values){
+      const input=form.elements['wk'+row.dataset.weekRow+'_'+k];
+      if(input)input.value=value;
+      if(k==='name'||k==='note')row.dataset[k]=value;
+    }
+    form.dispatchEvent(new Event('input',{bubbles:true}));
+  }else for(const {k,value} of values){
+    form.elements[k].value=value;
+    form.elements[k].dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  box.querySelector('[data-voice-preview]').hidden=true;
+  box.querySelector('[data-voice-status]').textContent='خانەکان پشکنە و پاشەکەوت بکە.';
+}
+const workerFields=()=>[{k:'name',l:'ناوی گرووپ / کرێکار',list:'wnames',def:'کرێکاران'},{k:'count',l:'ژمارەی کرێکاران',type:'num',def:1,req:1},{k:'date',l:'بەروار',type:'date',def:today()},{k:'wage',l:'کرێی ڕۆژانە',type:'num'},{k:'tr',l:'کرێی ڕێ (هاتووچۆ)',type:'num'},{k:'food',l:'نانخواردن',type:'num'},{k:'drill',l:'دڕێل (ئیختیاری)',type:'num'},{k:'compressor',l:'کۆمپرەسەر (ئیختیاری)',type:'num'},{k:'extra',l:'خەرجی زیادە',type:'num'},{k:'cur',l:'دراو',type:'select',opts:[['iqd','دینار'],['usd','دۆلار']],def:'iqd'},{k:'note',l:'تێبینی / جۆری کار',wide:1}];
 function openW(pid,id){const o=watch(pid),w=id?o.w.find(x=>x.id===id):null;const names=[...new Set(o.w.map(x=>x.name).filter(Boolean))];
-  formModal(w?'دەستکاری ڕۆژی کرێکار':'ڕۆژی کرێکار',workerFields(pid),w?{...w,count:workerCount(w)}:null||{name:'کرێکاران'},v=>{if(!Number.isInteger(v.count)||v.count<1||!v.date){toast('ژمارەی کرێکار و بەروار بپشکنە',1);return false}return saveWorkerLocal(pid,w?w.id:uid(),{...v,wd:wday(v.date),t:w&&w.t||Date.now()})},w?async()=>{if(await ask(`ڕۆژی ${w.name} لە ${w.date} بسڕدرێتەوە؟`,'سڕینەوە'))await saveWorkerLocal(pid,w.id,null)}:null,`<datalist id="wnames">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`)}
+  formModal(w?'دەستکاری ڕۆژی کرێکار':'ڕۆژی کرێکار',workerFields(),w?{...w,count:workerCount(w)}:null||{name:'کرێکاران'},v=>{if(!Number.isInteger(v.count)||v.count<1||!v.date){toast('ژمارەی کرێکار و بەروار بپشکنە',1);return false}return saveWorkerLocal(pid,w?w.id:uid(),{...v,wd:wday(v.date),t:w&&w.t||Date.now()})},w?async()=>{if(await ask(`ڕۆژی ${w.name} لە ${w.date} بسڕدرێتەوە؟`,'سڕینەوە'))await saveWorkerLocal(pid,w.id,null)}:null,`${voiceControls('worker')}<datalist id="wnames">${names.map(n=>`<option value="${esc(n)}">`).join('')}</datalist>`)}
 function openSimple(pid,key,id){const o=watch(pid),x=id?o[key].find(y=>y.id===id):null;const isA=key==='a';
   const fields=[isA?{k:'name',l:'ناو / لە کێ وەرگیراوە',req:1,wide:1}:{k:'sub',l:'کارەکە (چی کرا)',req:1,wide:1},{k:'date',l:'بەروار',type:'date',def:today()},{k:'usd',l:'دۆلار',type:'num'},{k:'iqd',l:'دینار',type:'num'},{k:'note',l:'تێبینی',type:'area',wide:1}];
   formModal(isA?(x?'دەستکاری سولفە':'سولفەی وەرگیراو'):(x?'دەستکاری ئیشی زیادە':'ئیشی زیادە'),fields,x||{},v=>{if(!v.usd&&!v.iqd){toast('بڕی پارە بنووسە',1);return false}return W(S.set(`projects/${pid}/${key}`,x?x.id:uid(),{...v,t:x&&x.t||Date.now()}))},x?async()=>{if(await ask('ئەم تۆمارە بسڕدرێتەوە؟','سڕینەوە'))await W(S.del(`projects/${pid}/${key}`,x.id))}:null)}
@@ -501,12 +661,12 @@ const lib=u=>libs[u]=libs[u]||new Promise((ok,no)=>{const s=document.createEleme
 const fontsReady=()=>Promise.all(['400 21px Vazirmatn','700 21px Vazirmatn','800 40px Vazirmatn'].map(f=>document.fonts.load(f))).catch(()=>{});
 const PW=1240,PH=1754,M=64,F='Vazirmatn,"Noto Sans Arabic",Tahoma,sans-serif';
 function fit(x,s,w){s=String(s??'');if(x.measureText(s).width<=w)return s;while(s.length>1&&x.measureText(s+'…').width>w)s=s.slice(0,-1);return s+'…'}
-function page(title,sub){const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');
+function page(title,sub,bg){const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');
   x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#176b50';x.fillRect(0,0,PW,104);
   x.fillStyle='#fff';x.direction='rtl';x.textAlign='right';x.font=`800 44px ${F}`;x.fillText('کارخانە',PW-M,68);
   x.direction='ltr';x.textAlign='left';x.font=`600 24px ${F}`;x.fillText(today(),M,66);
   x.direction='rtl';x.textAlign='right';x.fillStyle='#101418';x.font=`800 38px ${F}`;x.fillText(fit(x,title,PW-2*M),PW-M,176);
-  if(sub){x.font=`400 23px ${F}`;x.fillStyle='#4a5470';x.fillText(fit(x,sub,PW-2*M),PW-M,216)}
+  if(sub){if(bg){x.fillStyle=bg;x.fillRect(M,190,PW-2*M,37)}x.font=`400 23px ${F}`;x.fillStyle='#4a5470';x.fillText(fit(x,sub,PW-2*M),PW-M,216)}
   return{c,x,y:250}}
 function drawTable(pg,cols,rows,o={}){const x=pg.x,Wd=PW-2*M,rh=o.rh||44,y0=pg.y;let y=y0;const tw=cols.reduce((s,c)=>s+c.w,0),ws=cols.map(c=>c.w/tw*Wd);
   const row=(cells,sty)=>{if(sty.bg){x.fillStyle=sty.bg;x.fillRect(M,y,Wd,rh)}let r=PW-M;
@@ -563,17 +723,45 @@ function xlsx(p){return job('ئامادەکردنی Excel…',async()=>{await li
 /* V2 export: common section model */
 const EXPORT_SECTIONS=[['s','شیتەکان'],['f','فاینال'],['w','کرێکاران'],['a','سولفە'],['x','کاری زیادە'],['i','وێنەی وەسڵەکان']];
 function exportDialog(format='pdf'){openModal(`<h2>دەرکردنی فایل</h2><label>جۆری فایل</label><select id="exFormat"><option value="pdf">PDF</option><option value="xlsx">Excel (.xlsx)</option><option value="docx">Word (.docx)</option></select><div style="display:grid;gap:12px;margin:16px 0">${EXPORT_SECTIONS.map(([k,l])=>`<label><input type="checkbox" data-ex="${k}" ${format==='images'?(k==='i'?'checked':''):'checked'}> ${l}</label>`).join('')}</div><div class="acts"><button class="btn pri" data-act="exportRun">دەرکردنی فایل</button><button class="btn" data-act="close">داخستن</button></div>`);const ef=document.getElementById('exFormat');ef.value=format==='images'?'pdf':format}
-function exportData(p,sel){const o=watch(p.id),out=[],add=(key,title,headers,rows)=>out.push({key,title,headers,rows});
-if(sel.includes('s'))for(let n=1;n<=sheetCount(p);n++){const rows=sheetRows(p.id,n),t=sum(rows.filter(Boolean));add('s','شیت '+n,['#','ژمارەی وەسڵ','بەروار','بابەت','USD','IQD','تێبینی','دۆخی وەسڵ'],[...rows.map((r,i)=>r?[i+1,r.no,r.date,r.sub,num(r.usd),num(r.iqd),r.note||'',proofLabel(r.proofStatus)]:[i+1,'','','','','','','']),['','','','کۆی شیت',t.usd,t.iqd,'','']])}
+function exportData(p,sel){const o=watch(p.id),out=[],add=(key,title,headers,rows,pink=[])=>out.push({key,title,headers,rows,pink});
+if(sel.includes('s'))for(let n=1;n<=sheetCount(p);n++){const rows=sheetRows(p.id,n),t=sum(rows.filter(Boolean));add('s','شیت '+n,['#','ژمارەی وەسڵ','بەروار','بابەت','USD','IQD','تێبینی','دۆخی وەسڵ'],[...rows.map((r,i)=>r?[i+1,r.no,r.date,r.sub,num(r.usd),num(r.iqd),r.note||'',proofLabel(r.proofStatus)]:[i+1,'','','','','','','']),['','','','کۆی شیت',t.usd,t.iqd,'','']],rows.map(missingProof))}
 if(sel.includes('f'))add('f','فاینال',['بەش','ژمارە','USD','IQD','کۆی گشتی '+reportCur(p)],finalRows(p).map(r=>[r.l,r.c,r.usd,r.iqd,conv(p,r)]));
 if(sel.includes('w'))add('w','کرێکاران',['حەفتە','بەروار','ناو','ژمارە','کرێی تاک','نان','هاتوچۆ','دڕێل','کۆمپرەسەر','زیادە','کۆ','دراو'],o.w.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(w=>[weekStart(w.date),w.date,w.name,workerCount(w),num(w.wage),num(w.food),num(w.tr),num(w.drill),num(w.compressor),num(w.extra),workerTotal(w),w.cur.toUpperCase()]));
 for(const [k,title] of [['a','سولفە'],['x','کاری زیادە']])if(sel.includes(k)){const t=sum(o[k]);add(k,title,['بەروار','بابەت / ناو','USD','IQD','تێبینی'],[...o[k].map(r=>[r.date,r.name||r.sub,num(r.usd),num(r.iqd),r.note||'']),['','کۆی گشتی',t.usd,t.iqd,'']])}
-if(sel.includes('i'))add('i','وێنەکان',['شیت','ڕیز','ژمارەی وەسڵ','بەروار','بابەت','USD','IQD'],rs(p.id).filter(r=>r.img).sort(bySlot).map(r=>[r.sheet,r.slot,r.no,r.date,r.sub,num(r.usd),num(r.iqd)]));return out}
+if(sel.includes('i')){const pictured=rs(p.id).filter(r=>r.img).sort(bySlot);add('i','وێنەکان',['شیت','ڕیز','ژمارەی وەسڵ','بەروار','بابەت','USD','IQD'],pictured.map(r=>[r.sheet,r.slot,r.no,r.date,r.sub,num(r.usd),num(r.iqd)]),pictured.map(missingProof))}return out}
 async function exportImage(p,r){const im=await loadImg(await imgUrl(p.id,r.img));const c=document.createElement('canvas'),scale=Math.min(1,1400/Math.max(im.naturalWidth,im.naturalHeight));c.width=Math.max(1,Math.round(im.naturalWidth*scale));c.height=Math.max(1,Math.round(im.naturalHeight*scale));const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);return c}
+async function styledXlsx(X,wb,data){
+  const bytes=X.write(wb,{bookType:'xlsx',type:'array'});
+  if(!data.some(d=>d.pink.some(Boolean)))return bytes;
+  // SheetJS community writes the workbook but does not serialize cell fills.
+  await lib('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+  const zip=await JSZip.loadAsync(bytes),stylePath='xl/styles.xml';
+  let styles=await zip.file(stylePath).async('string'),fillId,styleId;
+  styles=styles.replace(/<fills count="(\d+)">([\s\S]*?)<\/fills>/,(_,count,xml)=>{
+    fillId=Number(count);
+    return `<fills count="${fillId+1}">${xml}<fill><patternFill patternType="solid"><fgColor rgb="FFFCE7EF"/><bgColor indexed="64"/></patternFill></fill></fills>`;
+  });
+  styles=styles.replace(/<cellXfs count="(\d+)">([\s\S]*?)<\/cellXfs>/,(_,count,xml)=>{
+    styleId=Number(count);
+    return `<cellXfs count="${styleId+1}">${xml}<xf numFmtId="0" fontId="0" fillId="${fillId}" borderId="0" xfId="0" applyFill="1"/></cellXfs>`;
+  });
+  if(fillId===undefined||styleId===undefined)throw Error('Excel styles unavailable');
+  zip.file(stylePath,styles);
+  for(const [j,d] of data.entries()){
+    if(!d.pink.some(Boolean))continue;
+    const path='xl/worksheets/sheet'+(j+1)+'.xml';
+    const sheet=await zip.file(path).async('string');
+    zip.file(path,sheet.replace(/<c\b([^>]*\br="[A-Z]+(\d+)"[^>]*?)(\/?)>/g,(cell,attrs,row,end)=>{
+      if(!d.pink[Number(row)-3])return cell;
+      return '<c'+attrs.replace(/\s+s="\d+"/,'')+' s="'+styleId+'"'+end+'>';
+    }));
+  }
+  return zip.generateAsync({type:'arraybuffer'});
+}
 async function exportRun(p,format,sel,sign={left:'',right:''}){return job('ئامادەکردنی فایل…',async()=>{const data=exportData(p,sel),images=sel.includes('i')?rs(p.id).filter(r=>r.img).sort(bySlot):[],name=fname(p.name)+' - '+today();const meta=`${today()} · ${reportCur(p)} · ${p.rate/100} IQD/USD`;
-if(format==='pdf'){await lib(PDFJ);await fontsReady();const B=[];for(const d of data){if(d.key==='i'&&images.length)continue;const indices=d.headers.map((_,i)=>i).filter(i=>d.key!=='s'||d.headers[i]!=='تێبینی');const widths={'#':0.45,'ژمارەی وەسڵ':1.35,'بەروار':1.8,'بابەت':5.1,'USD':1.1,'IQD':1.45,'دۆخی وەسڵ':1.7};const cols=indices.map(i=>{const h=d.headers[i];return {h,w:d.key==='s'?(widths[h]||1.5):((h==='بابەت'||h==='بەش'||h==='تێبینی')?3:1.5),num:d.key==='s'&&['#','ژمارەی وەسڵ','بەروار','USD','IQD'].includes(h)}});const rows=d.rows.map(row=>indices.map(i=>typeof row[i]==='number'?fmt(row[i]):row[i]??''));const pages=d.key==='s'?[()=>drawTable(page(p.name+' — '+d.title,meta),cols,rows.slice(0,-1),{rh:Math.min(40,Math.floor((PH-250-100)/(rows.length+1))),fs:19,foot:[rows[rows.length-1]]}).c]:tablePages(p.name+' — '+d.title,meta,cols,rows,undefined,d.key==='f'?330:140);if(d.key==='f')pages[pages.length-1].finalSign=true;B.push(...pages)}for(const r of images)B.push(async()=>{const pg=page(p.name+' — شیت '+r.sheet+' / '+r.slot,[r.no,r.date,r.sub,money(num(r.usd),num(r.iqd))].filter(Boolean).join(' · '));try{const c=await exportImage(p,r),sc=Math.min((PW-2*M)/c.width,(PH-pg.y-100)/c.height);pg.x.drawImage(c,(PW-c.width*sc)/2,pg.y,c.width*sc,c.height*sc)}catch(e){pg.x.fillText('وێنەکە بار نەبوو',PW-M,pg.y+40)}return pg.c});await save(name+'.pdf',await buildPdf(B,p.name,sign));return}
-if(format==='xlsx'){await lib(XL);const X=window.XLSX,wb=X.utils.book_new();wb.Workbook={Views:[{RTL:true}]};for(const d of data){const ws=X.utils.aoa_to_sheet([[p.name,meta],d.headers,...d.rows]);ws['!cols']=d.headers.map(h=>({wch:['بابەت','بەش','تێبینی'].includes(h)?36:18}));X.utils.book_append_sheet(wb,ws,d.title.slice(0,31))}await save(name+'.xlsx',new Blob([X.write(wb,{bookType:'xlsx',type:'array'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));return}
-await lib('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');const z=new JSZip(),xml=v=>String(v??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');const para=(v,b=false)=>`<w:p><w:pPr><w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rtl/>${b?'<w:b/>':''}</w:rPr><w:t xml:space="preserve">${xml(v)}</w:t></w:r></w:p>`;let body=para(p.name,true)+para(meta),rels='';for(const d of data){body+=para(d.title,true)+'<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="single" w:sz="4" w:color="AAAAAA"/>`).join('')+'</w:tblBorders></w:tblPr>'+[d.headers,...d.rows].map((row,i)=>'<w:tr>'+row.map(v=>'<w:tc>'+para(v,i===0)+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>'}let i=0;for(const r of images){body+='<w:p><w:r><w:br w:type="page"/></w:r></w:p>'+para(`${p.name} — ${r.sheet}/${r.slot} · ${r.no||''} · ${r.date} · ${r.sub} · ${money(num(r.usd),num(r.iqd))}`);try{const c=await exportImage(p,r),id=++i,sc=Math.min(500/c.width,650/c.height),cx=Math.round(c.width*sc*12700),cy=Math.round(c.height*sc*12700);z.file(`word/media/image${id}.jpg`,c.toDataURL('image/jpeg',.9).split(',')[1],{base64:true});rels+=`<Relationship Id="rId${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${id}.jpg"/>`;body+=`<w:p><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Receipt ${id}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Receipt"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`}catch(e){body+=para('وێنەکە بار نەبوو')}}
+if(format==='pdf'){await lib(PDFJ);await fontsReady();const B=[];for(const d of data){if(d.key==='i'&&images.length)continue;const indices=d.headers.map((_,i)=>i).filter(i=>d.key!=='s'||d.headers[i]!=='تێبینی');const widths={'#':0.45,'ژمارەی وەسڵ':1.35,'بەروار':1.8,'بابەت':5.1,'USD':1.1,'IQD':1.45,'دۆخی وەسڵ':1.7};const cols=indices.map(i=>{const h=d.headers[i];return {h,w:d.key==='s'?(widths[h]||1.5):((h==='بابەت'||h==='بەش'||h==='تێبینی')?3:1.5),num:d.key==='s'&&['#','ژمارەی وەسڵ','بەروار','USD','IQD'].includes(h)}});const rows=d.rows.map((row,j)=>({cells:indices.map(i=>typeof row[i]==='number'?fmt(row[i]):row[i]??''),bg:d.pink[j]?PROOF_PINK:null}));const pages=d.key==='s'?[()=>drawTable(page(p.name+' — '+d.title,meta),cols,rows.slice(0,-1),{rh:Math.min(40,Math.floor((PH-250-100)/(rows.length+1))),fs:19,foot:[rows[rows.length-1].cells]}).c]:tablePages(p.name+' — '+d.title,meta,cols,rows,undefined,d.key==='f'?330:140);if(d.key==='f')pages[pages.length-1].finalSign=true;B.push(...pages)}for(const r of images)B.push(async()=>{const pg=page(p.name+' — شیت '+r.sheet+' / '+r.slot,[r.no,r.date,r.sub,money(num(r.usd),num(r.iqd))].filter(Boolean).join(' · '),missingProof(r)?PROOF_PINK:undefined);try{const c=await exportImage(p,r),sc=Math.min((PW-2*M)/c.width,(PH-pg.y-100)/c.height);pg.x.drawImage(c,(PW-c.width*sc)/2,pg.y,c.width*sc,c.height*sc)}catch(e){pg.x.fillText('وێنەکە بار نەبوو',PW-M,pg.y+40)}return pg.c});await save(name+'.pdf',await buildPdf(B,p.name,sign));return}
+if(format==='xlsx'){await lib(XL);const X=window.XLSX,wb=X.utils.book_new();wb.Workbook={Views:[{RTL:true}]};for(const d of data){const ws=X.utils.aoa_to_sheet([[p.name,meta],d.headers,...d.rows]);ws['!cols']=d.headers.map(h=>({wch:['بابەت','بەش','تێبینی'].includes(h)?36:18}));X.utils.book_append_sheet(wb,ws,d.title.slice(0,31))}await save(name+'.xlsx',new Blob([await styledXlsx(X,wb,data)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));return}
+await lib('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');const z=new JSZip(),xml=v=>String(v??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');const para=(v,b=false,pink=false)=>`<w:p><w:pPr>${pink?'<w:shd w:val="clear" w:fill="FCE7EF"/>':''}<w:bidi/><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:rtl/>${b?'<w:b/>':''}</w:rPr><w:t xml:space="preserve">${xml(v)}</w:t></w:r></w:p>`;let body=para(p.name,true)+para(meta),rels='';for(const d of data){body+=para(d.title,true)+'<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="0" w:type="auto"/><w:tblBorders>'+['top','left','bottom','right','insideH','insideV'].map(k=>`<w:${k} w:val="single" w:sz="4" w:color="AAAAAA"/>`).join('')+'</w:tblBorders></w:tblPr>'+[d.headers,...d.rows].map((row,i)=>'<w:tr>'+row.map(v=>'<w:tc>'+(d.pink[i-1]?'<w:tcPr><w:shd w:val="clear" w:fill="FCE7EF"/></w:tcPr>':'')+para(v,i===0)+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>'}let i=0;for(const r of images){body+='<w:p><w:r><w:br w:type="page"/></w:r></w:p>'+para(`${p.name} — ${r.sheet}/${r.slot} · ${r.no||''} · ${r.date} · ${r.sub} · ${money(num(r.usd),num(r.iqd))}`,false,missingProof(r));try{const c=await exportImage(p,r),id=++i,sc=Math.min(500/c.width,650/c.height),cx=Math.round(c.width*sc*12700),cy=Math.round(c.height*sc*12700);z.file(`word/media/image${id}.jpg`,c.toDataURL('image/jpeg',.9).split(',')[1],{base64:true});rels+=`<Relationship Id="rId${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image${id}.jpg"/>`;body+=`<w:p><w:r><w:drawing><wp:inline><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Receipt ${id}"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Receipt"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId${id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`}catch(e){body+=para('وێنەکە بار نەبوو')}}
 const ns='http://schemas.openxmlformats.org';z.file('[Content_Types].xml',`<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`);z.file('_rels/.rels',`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="rId1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`);z.file('word/_rels/document.xml.rels',`<Relationships xmlns="${ns}/package/2006/relationships">${rels}</Relationships>`);z.file('word/document.xml',`<w:document xmlns:w="${ns}/wordprocessingml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships" xmlns:wp="${ns}/drawingml/2006/wordprocessingDrawing" xmlns:a="${ns}/drawingml/2006/main" xmlns:pic="${ns}/drawingml/2006/picture"><w:body>${body}<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/><w:pgMar w:top="720" w:bottom="720" w:left="720" w:right="720"/></w:sectPr></w:body></w:document>`);await save(name+'.docx',await z.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'}));})}
 function summaryText(p){return[`کارخانە — ${p.name}`,`بەروار: ${today()}`,'',...finalRows(p).map(r=>`${r.l}${r.c!==''?` (${r.c})`:''}: ${fmt(r.usd)} $ — ${fmt(r.iqd)} د.ع`)].join('\n')}
 async function organize(p){if(!(await ask(`هەموو وەسڵەکانی «${p.name}» بەپێی بەروار ڕیز بکرێنەوە و ژمارەکانیان (شیت و ڕیز) نوێ بکرێتەوە؟`,'ڕێکخستن')))return;closeModal();
@@ -607,6 +795,8 @@ document.addEventListener('click',async e=>{
     case'manual':openR({pid:lastPid||st.pid});break;
     case'delR':if(ed&&ed.old){const r=ed.old,pid=ed.origPid;if(await ask(`وەسڵی شیت ${r.sheet}، ژمارە ${r.slot}${r.no?' ('+r.no+')':''} بسڕدرێتەوە؟`,'سڕینەوە')){if(r.img&&r.img.startsWith('d:'))await S.del(`projects/${pid}/img`,r.img.slice(2)).catch(()=>{});await W(S.del(`projects/${pid}/r`,r.id));toast('سڕایەوە')}}break;
     case'ai':if(ed&&ed.blob)runAI();else toast('سەرەتا وێنە زیاد بکە',1);break;
+    case'voiceRecord':recordVoice(b);break;
+    case'voiceApply':applyVoice(b.closest('[data-voice]'));break;
     case'close':closeModal();break;
     case'fmDel':if(fm&&fm.onDel){const d=fm.onDel;await d()}break;
     case'organize':if(p)organize(p);break;
@@ -635,6 +825,7 @@ document.addEventListener('change',async e=>{const t=e.target;
   if(t.matches('[data-pick]')&&t.files&&t.files[0]){const f=t.files[0];t.value='';const b=await shrink(f).catch(()=>f);openR({blob:b,pid:st.view==='project'?st.pid:(lastPid||st.pid),sheet:st.view==='project'?st.sheet:0})}
   else if(t.matches('[data-edimg]')&&t.files&&t.files[0]&&ed){const b=await shrink(t.files[0]).catch(()=>t.files[0]);t.value='';ed.blob=b;showPrev(URL.createObjectURL(b));runAI()}
   else if(t.matches('[data-edpid]')&&ed){watch(t.value);const s=document.querySelector('#rf [name=sheet]');if(s)s.innerHTML=sheetOpts(t.value,alloc(t.value,lastSheet(t.value)).sheet);ed.force=0}
+  else if(t.matches('[data-voice-file]')){const file=t.files[0];t.value='';if(file)transcribeVoice(t.closest('[data-voice]'),file,voiceFormats[file.name.split('.').pop().toLowerCase()])}
   else if(t.matches('[data-wapid]')){waPid=t.value;outRender()}});
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id==='wa')waText=t.value;
