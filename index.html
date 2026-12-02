@@ -193,6 +193,9 @@ let projects=[],lastPid='',ed=null,fm=null,askRes=null;
 const P={}, imgCache={}, libs={};
 const st={view:'home',pid:null,tab:'sheets',sheet:0,wf:''};
 let waText='',waItems=[],waPid='',waBusy=false;
+function receiveSharedText(){if(!location.hash.startsWith('#wa='))return false;try{const incoming=decodeURIComponent(location.hash.slice(4));if(!incoming.trim())return false;waText=incoming.slice(0,30000);waItems=[];st.view='wa';history.replaceState(null,'',location.pathname+location.search);return true}catch(e){return false}}
+receiveSharedText();
+window.addEventListener('hashchange',()=>{if(receiveSharedText())render()});
 
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const digits=s=>String(s??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776);
