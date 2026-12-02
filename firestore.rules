@@ -113,6 +113,17 @@ match /teamLinks/{uid} {
  allow delete: if inviteVerified() && (request.auth.uid == uid || resource.data.owner == request.auth.uid);
 }
 
+
+ // Project snapshots are separate from private account backups.
+ match /teams/{owner}/projects/{project} {
+   allow get: if isTeamOwner(owner) || teamMember(owner,project);
+   allow list: if isTeamOwner(owner) || (inviteVerified() && teamOwnerActive(owner) &&
+     exists(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)) &&
+     get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.enabled == true &&
+     get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.allProjects == true);
+   allow create,update: if isTeamOwner(owner) && active(owner);
+   allow delete: if isTeamOwner(owner) && active(owner);
+ }
  match /{document=**} { allow read, write: if false; }
  }
 }
