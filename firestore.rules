@@ -124,6 +124,15 @@ match /teamLinks/{uid} {
    allow create,update: if isTeamOwner(owner) && active(owner);
    allow delete: if isTeamOwner(owner) && active(owner);
  }
+
+ // Shared project contents: delegated CRUD, never delegated project deletion.
+ match /teams/{owner}/projects/{project}/{kind}/{item} {
+   allow read: if kind in ['sheets','receipts','labor'] &&
+     (isTeamOwner(owner) || teamMember(owner,project));
+   allow create,update,delete: if kind in ['sheets','receipts','labor'] &&
+     exists(/databases/$(database)/documents/teams/$(owner)/projects/$(project)) &&
+     ((isTeamOwner(owner) && active(owner)) || teamMember(owner,project));
+ }
  match /{document=**} { allow read, write: if false; }
  }
 }
