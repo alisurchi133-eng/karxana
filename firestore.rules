@@ -41,46 +41,32 @@ service cloud.firestore {
         && request.resource.data.reference is string && request.resource.data.reference.size() <= 200
         && request.resource.data.method in ['FIB','Qi']
         && ((request.resource.data.plan == 'monthly' && request.resource.data.amount == 20) || (request.resource.data.plan == 'yearly' && request.resource.data.amount == 150) || (request.resource.data.plan == 'lifetime' && request.resource.data.amount == 400)));
+      allow delete: if admin();
     }
     match /privateBackups/{uid} {
       allow read, create, update: if request.auth != null && request.auth.uid == uid && active(uid);
     }
-// Staging fragment: merge inside existing /databases/{database}/documents match.
-// Do not deploy standalone. Existing privateBackups rules remain unchanged.
-function teamVerified() {
-  return request.auth != null && request.auth.token.email_verified == true;
-}
-function teamOwnerActive(owner) {
-  let sub = /databases/$(database)/documents/subscriptions/$(owner);
-  let trial = /databases/$(database)/documents/trials/$(owner);
-  return (exists(sub) && (get(sub).data.plan == 'lifetime' || (get(sub).data.expiresAt is int && get(sub).data.expiresAt > request.time.toMillis()))) ||
-    (exists(trial) && request.time < get(trial).data.startedAt + duration.value(24,'h'));
-}
-function teamMember(owner, project) {
-  let invite = /databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email);
-  return teamVerified() && teamOwnerActive(owner) && exists(invite) &&
-    get(invite).data.enabled == true &&
-    (get(invite).data.allProjects == true || project in get(invite).data.projects);
-}
-match /teams/{owner}/members/{email} {
-  allow read: if teamVerified() && (request.auth.uid == owner || request.auth.token.email == email);
-  allow create, update: if teamVerified() && request.auth.uid == owner &&
-    teamOwnerActive(owner) && request.resource.data.keys().hasOnly(['enabled','allProjects','projects']) &&
-    request.resource.data.enabled is bool && request.resource.data.allProjects is bool &&
-    request.resource.data.projects is list;
-  allow delete: if teamVerified() && request.auth.uid == owner;
-}
-match /teams/{owner}/projects/{project}/submissions/{receipt} {
-  allow read: if teamVerified() && (request.auth.uid == owner || teamMember(owner,project));
-  allow create: if teamMember(owner,project) &&
-    request.resource.data.keys().hasOnly(['authorUid','authorEmail','createdAt','receipt']) &&
-    request.resource.data.authorUid == request.auth.uid &&
-    request.resource.data.authorEmail == request.auth.token.email &&
-    request.resource.data.createdAt == request.time &&
-    request.resource.data.receipt is map;
-  allow update, delete: if false;
-}
 
+function isTeamOwner(owner){return request.auth != null && request.auth.token.email_verified == true && request.auth.uid == owner;}
+function teamOwnerActive(owner){
+ let sub=/databases/$(database)/documents/subscriptions/$(owner);
+ let trial=/databases/$(database)/documents/trials/$(owner);
+ return (exists(sub)&&(get(sub).data.plan=='lifetime'||(get(sub).data.expiresAt is int&&get(sub).data.expiresAt>request.time.toMillis())))||(exists(trial)&&request.time<get(trial).data.startedAt+duration.value(24,'h'));
+}
+function teamMember(owner,project){
+ let m=/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email);
+ return inviteVerified() && teamOwnerActive(owner) && exists(m) && get(m).data.enabled==true && (get(m).data.allProjects==true||project in get(m).data.projects);
+}
+match /teams/{owner}/members/{email}{
+ allow read: if inviteVerified()&&(request.auth.uid==owner||request.auth.token.email==email);
+ allow create,update: if isTeamOwner(owner)&&active(owner)&&request.resource.data.keys().hasOnly(['enabled','allProjects','projects'])&&request.resource.data.enabled is bool&&request.resource.data.allProjects is bool&&request.resource.data.projects is list&&request.resource.data.projects.size()<=200;
+ allow delete: if isTeamOwner(owner);
+}
+match /teams/{owner}/projects/{project}/submissions/{receipt}{
+ allow read: if isTeamOwner(owner)||teamMember(owner,project);
+ allow create: if teamMember(owner,project)&&request.resource.data.keys().hasOnly(['authorUid','authorEmail','createdAt','receipt'])&&request.resource.data.authorUid==request.auth.uid&&request.resource.data.authorEmail==request.auth.token.email&&request.resource.data.createdAt==request.time&&request.resource.data.receipt is map;
+ allow update,delete: if false;
+}
 
 // Invite-code staging rules. Merge inside the documents match.
 // Requires existing active(uid), admin() functions.
@@ -92,12 +78,7 @@ match /teamInvites/{code} {
    (resource.data.used == false && resource.data.expiresAt > request.time));
  allow list: if false;
  allow create: if inviteVerified() && active(request.auth.uid)
-   && code.matches('^[A-F0-9]{32}
-      allow read, write: if false;
-    }
-  }
-}
-)
+   && code.matches('^[A-F0-9]{32}$')
    && request.resource.data.keys().hasOnly(['owner','createdAt','expiresAt','used','allProjects','projects'])
    && request.resource.data.owner == request.auth.uid
    && request.resource.data.createdAt == request.time
@@ -132,8 +113,6 @@ match /teamLinks/{uid} {
  allow delete: if inviteVerified() && (request.auth.uid == uid || resource.data.owner == request.auth.uid);
 }
 
-    match /{document=**} {
-      allow read, write: if false;
-    }
-  }
+ match /{document=**} { allow read, write: if false; }
+ }
 }
