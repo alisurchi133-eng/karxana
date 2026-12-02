@@ -60,6 +60,15 @@ function teamMember(owner,project){
 match /teams/{owner}/members/{email}{
  allow read: if inviteVerified()&&(request.auth.uid==owner||request.auth.token.email==email);
  allow create,update: if isTeamOwner(owner)&&active(owner)&&request.resource.data.keys().hasOnly(['enabled','allProjects','projects'])&&request.resource.data.enabled is bool&&request.resource.data.allProjects is bool&&request.resource.data.projects is list&&request.resource.data.projects.size()<=200;
+ allow create: if inviteVerified() && request.auth.token.email == email && request.auth.uid != owner
+   && teamOwnerActive(owner)
+   && getAfter(/databases/$(database)/documents/teamLinks/$(request.auth.uid)).data.owner == owner
+   && get(/databases/$(database)/documents/teamInvites/$(getAfter(/databases/$(database)/documents/teamLinks/$(request.auth.uid)).data.code)).data.used == false
+   && getAfter(/databases/$(database)/documents/teamInvites/$(getAfter(/databases/$(database)/documents/teamLinks/$(request.auth.uid)).data.code)).data.usedBy == request.auth.uid
+   && request.resource.data.keys().hasOnly(['enabled','allProjects','projects'])
+   && request.resource.data.enabled == true
+   && request.resource.data.allProjects == getAfter(/databases/$(database)/documents/teamInvites/$(getAfter(/databases/$(database)/documents/teamLinks/$(request.auth.uid)).data.code)).data.allProjects
+   && request.resource.data.projects == getAfter(/databases/$(database)/documents/teamInvites/$(getAfter(/databases/$(database)/documents/teamLinks/$(request.auth.uid)).data.code)).data.projects;
  allow delete: if isTeamOwner(owner);
 }
 match /teams/{owner}/projects/{project}/submissions/{receipt}{
