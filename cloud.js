@@ -121,7 +121,16 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  if(!workspace){workspace=document.createElement('section');workspace.id='delegatedWorkspace';gate.append(workspace)}
  workspace.replaceChildren();const h=document.createElement('h2');h.textContent='پرۆژە هاوبەشەکان';workspace.append(h);
  const list=document.createElement('div');workspace.append(list);
- const stops=[];const show=(id,v)=>{let row=document.createElement('details');const title=document.createElement('summary');title.textContent=v.name||v.title||id;row.append(title);const out=document.createElement('pre');out.style.whiteSpace='pre-wrap';out.textContent=JSON.stringify(v,null,2);row.append(out);list.append(row);};
+ const stops=[];const show=(id,v)=>{let row=document.createElement('details');const title=document.createElement('summary');title.textContent=v.name||v.title||id;row.append(title);const out=document.createElement('pre');out.style.whiteSpace='pre-wrap';out.textContent=JSON.stringify(v,null,2);row.append(out);list.append(row);
+ for(const kind of ['receipts','labor','sheets']){
+ const section=document.createElement('section');row.append(section);const heading=document.createElement('h3');heading.textContent=kind;section.append(heading);
+ const rows=document.createElement('div');section.append(rows);
+ const col=collection(db,'teams',owner,'projects',id,kind);
+ const save=async(item,value,action)=>{const batch=writeBatch(db);const target=doc(col,item);if(action==='delete')batch.delete(target);else batch.set(target,value);batch.set(doc(collection(db,'teams',owner,'projects',id,'audit')),{actorUid:u.uid,actorEmail:u.email,at:serverTimestamp(),action,kind,item});await batch.commit()};
+ const edit=async(item,value,action)=>{const raw=prompt('JSON — '+kind,JSON.stringify(value));if(raw===null)return;try{const parsed=JSON.parse(raw);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Invalid data');await save(item,parsed,action)}catch(e){alert(e.message)}};
+ const add=document.createElement('button');add.textContent='زیادکردن';add.onclick=()=>edit(doc(col).id,{},'create');section.append(add);
+ stops.push(onSnapshot(col,snap=>{rows.replaceChildren();for(const d of snap.docs){const line=document.createElement('div');const label=document.createElement('span');label.textContent=JSON.stringify(d.data());line.append(label);const b=document.createElement('button');b.textContent='دەستکاری';b.onclick=()=>edit(d.id,d.data(),'update');line.append(b);const del=document.createElement('button');del.textContent='سڕینەوە';del.onclick=async()=>{if(confirm('بسڕێتەوە؟'))try{await save(d.id,null,'delete')}catch(e){alert(e.message)}};line.append(del);rows.append(line)}},e=>{rows.textContent=e.message}));
+ }};
  if(m.data().allProjects){stops.push(onSnapshot(collection(db,'teams',owner,'projects'),snap=>{list.replaceChildren();for(const d of snap.docs)show(d.id,d.data())},e=>{list.textContent=e.message}));}
  else for(const id of m.data().projects||[]){try{const d=await getDocFromServer(doc(db,'teams',owner,'projects',id));if(d.exists())show(id,d.data())}catch(e){console.warn(e.code)}}
  workspace.teamStops=stops;
