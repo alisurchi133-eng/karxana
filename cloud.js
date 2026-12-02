@@ -21,7 +21,7 @@ window.addEventListener('karxana-save',()=>{clearTimeout(timer);timer=setTimeout
 // Supply a fresh Firebase ID token to the authenticated receipt API.
 window.KarkhanaCloud = Object.freeze({ async getIdToken(){ await authReady; await auth.authStateReady(); if(!allowed)throw Error('مۆڵەت چالاک نییە'); if(!auth.currentUser) throw new Error('تکایە سەرەتا بچۆ ژوورەوە'); return auth.currentUser.getIdToken(); } });
 
-const gate=document.createElement('div');gate.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#161616;color:white;overflow:auto;padding:24px;direction:rtl';gate.innerHTML='<h2>کارخانە | KARKHANA PRO</h2><p id="gateStatus">پشکنینی مۆڵەت…</p><div id="gateAccount"></div>';document.body.append(gate);
+const gate=document.createElement('div');gate.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#161616;color:white;overflow:auto;padding:24px;direction:rtl';gate.innerHTML='<h2>کارخانە | KARKHANA PRO</h2><p id="gateStatus">پشکنینی مۆڵەت…</p><section id="trialWelcome" style="max-width:520px;margin:24px auto;padding:20px;border:1px solid #58977b;border-radius:14px;background:#202b27;text-align:center"><h2 style="color:#a5e5c7;margin:0 0 12px">🎁 ٢٤ کاتژمێر بە خۆڕایی</h2><p style="line-height:1.9;color:#fff">بە ئیمەیلەکەت تۆمار بکە و ئیمەیلەکەت پشتڕاست بکەرەوە. کارخانە بۆ یەک ڕۆژ بە خۆڕایی تاقی بکەرەوە. دوای تەواوبوونی تریال، پلانی مانگانە، ساڵانە یان هەمیشەیی هەڵبژێرە.</p><p style="color:#c4d5cc">تەنها یەک جار بۆ هەر ئەکاونت — بەبێ پارەدانی پێشوەختە</p></section><div id="gateAccount"></div>';document.body.append(gate);
 let allowed=false,expiry=0;
 function access(ok,message){const was=allowed;allowed=ok;window.__karxanaAllowed=ok;gate.hidden=ok;gate.style.display=ok?'none':'block';gate.querySelector('#gateStatus').textContent=message;if(!ok){gate.querySelector('#gateAccount').append(panel);ready=false}else{mount();if(!was)pull()}}
 gate.querySelector('#gateAccount').append(panel); 
@@ -30,7 +30,7 @@ const billing=document.createElement('details');billing.style.cssText='padding:1
 let stopBilling=()=>{};
 const prices={monthly:20,yearly:150,lifetime:400};
 function billingUI(u){
- stopBilling();access(false,'چوونەژوورەوە و پشکنینی مۆڵەت');billing.replaceChildren();billing.hidden=!u;if(!u)return;
+ stopBilling();gate.querySelector('#trialWelcome').hidden=!!u;access(false,'چوونەژوورەوە و پشکنینی مۆڵەت');billing.replaceChildren();billing.hidden=!u;if(!u)return;
  const summary=document.createElement('summary');summary.textContent='KARKHANA PRO';billing.append(summary);
  const body=document.createElement('div');billing.append(body);
  const admin=u.email==='alisurchi133@gmail.com'&&u.emailVerified;
