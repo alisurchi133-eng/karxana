@@ -59,3 +59,34 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  if(!u){billingUI(null);return}
  try{await u.reload();await u.getIdToken(true);if(auth.currentUser?.uid===u.uid)billingUI(auth.currentUser)}catch(e){billingUI(u);console.warn('Billing auth refresh',e.code)}
 }));
+
+ // Team invitation management. Does not grant access to private backups.
+ const team=document.createElement('details');
+ team.style.cssText='padding:12px;border:1px solid #888;border-radius:12px;margin:8px 0';
+ team.innerHTML='<summary>بەڕێوەبردنی تیم</summary><p>کۆدی مقاول: <code id="teamOwnerCode"></code></p><button id="teamCopy" type="button">کۆپی کۆد</button><form id="teamInvite"><label>ئیمەیڵی سەرپەرشتیار<input name="email" type="email" required></label><label><input name="all" type="checkbox" checked> هەموو پرۆژەکان</label><label>کۆدی پرۆژەکان (بە کۆما جیا بکەرەوە)<input name="projects"></label><button type="submit">زیادکردنی سەرپەرشتیار</button></form><p id="teamStatus"></p><div id="teamMembers"></div>';
+ panel.append(team);
+ let teamStop=()=>{},teamUid='';
+ function refreshTeam(){
+ const u=auth?.currentUser;
+ const ok=!!(allowed&&u?.emailVerified);
+ team.hidden=!ok;
+ if(!ok){teamStop();teamStop=()=>{};teamUid='';team.open=false;team.querySelector('#teamMembers').replaceChildren();return}
+ if(teamUid===u.uid)return;
+ teamStop();teamUid=u.uid;
+ team.querySelector('#teamOwnerCode').textContent=u.uid;
+ const list=team.querySelector('#teamMembers'),status=team.querySelector('#teamStatus');
+ teamStop=onSnapshot(collection(db,'teams',u.uid,'members'),snap=>{
+ if(teamUid!==u.uid)return;
+ list.replaceChildren();
+ for(const d of snap.docs){const row=document.createElement('div'),label=document.createElement('span'),b=document.createElement('button');label.textContent=d.id+' — '+(d.data().enabled?'چالاک':'ناچالاک');b.textContent=d.data().enabled?'ناچالاککردن':'چالاککردن';b.onclick=async()=>{if(auth.currentUser?.uid!==u.uid||!allowed)return;try{await setDoc(d.ref,{...d.data(),enabled:!d.data().enabled})}catch(e){status.textContent=e.message}};row.append(label,b);list.append(row)}
+ },e=>status.textContent=e.message);
+ }
+ team.querySelector('#teamCopy').onclick=()=>navigator.clipboard.writeText(teamUid).catch(()=>alert(teamUid));
+ team.querySelector('#teamInvite').onsubmit=async e=>{
+ e.preventDefault();const u=auth.currentUser;if(!allowed||!u?.emailVerified||u.uid!==teamUid)return;
+ const form=e.currentTarget,v=new FormData(form),email=String(v.get('email')).trim().toLowerCase(),allProjects=v.has('all'),projects=[...new Set(String(v.get('projects')).split(',').map(x=>x.trim()).filter(Boolean))],status=team.querySelector('#teamStatus');
+ if(email===u.email||email.includes('/')||(!allProjects&&!projects.length)||projects.length>200){status.textContent='زانیاری نادروستە';return}
+ try{await setDoc(doc(db,'teams',u.uid,'members',email),{enabled:true,allProjects,projects});status.textContent='سەرپەرشتیار تۆمار کرا';form.reset()}catch(e){status.textContent=e.message}
+ };
+ team.hidden=true;
+ setInterval(refreshTeam,1000);
