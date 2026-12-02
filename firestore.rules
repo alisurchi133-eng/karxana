@@ -51,7 +51,7 @@ function isTeamOwner(owner){return request.auth != null && request.auth.token.em
 function teamOwnerActive(owner){
  let sub=/databases/$(database)/documents/subscriptions/$(owner);
  let trial=/databases/$(database)/documents/trials/$(owner);
- return (exists(sub)&&(get(sub).data.plan=='lifetime'||(get(sub).data.expiresAt is int&&get(sub).data.expiresAt>request.time.toMillis())))||(exists(trial)&&request.time<get(trial).data.startedAt+duration.value(24,'h'));
+ return (exists(/databases/$(database)/documents/admin/teamOwners/owners/$(owner))) || (exists(sub)&&(get(sub).data.plan=='lifetime'||(get(sub).data.expiresAt is int&&get(sub).data.expiresAt>request.time.toMillis())))||(exists(trial)&&request.time<get(trial).data.startedAt+duration.value(24,'h'));
 }
 function teamMember(owner,project){
  let m=/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email);
