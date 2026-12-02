@@ -1,0 +1,45 @@
+
+// Invite-code staging rules. Merge inside the documents match.
+// Requires existing active(uid), admin() functions.
+function inviteVerified() {
+ return request.auth != null && request.auth.token.email_verified == true;
+}
+match /teamInvites/{code} {
+ allow get: if inviteVerified() && (resource.data.owner == request.auth.uid ||
+   (resource.data.used == false && resource.data.expiresAt > request.time));
+ allow list: if false;
+ allow create: if inviteVerified() && active(request.auth.uid)
+   && code.matches('^[A-F0-9]{32}$')
+   && request.resource.data.keys().hasOnly(['owner','createdAt','expiresAt','used','allProjects','projects'])
+   && request.resource.data.owner == request.auth.uid
+   && request.resource.data.createdAt == request.time
+   && request.resource.data.expiresAt > request.time
+   && request.resource.data.expiresAt <= request.time + duration.value(24,'h')
+   && request.resource.data.used == false
+   && request.resource.data.allProjects is bool
+   && request.resource.data.projects is list
+   && request.resource.data.projects.size() <= 200;
+ allow update: if inviteVerified()
+   && resource.data.used == false && resource.data.expiresAt > request.time
+   && resource.data.owner != request.auth.uid
+   && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used','usedBy'])
+   && request.resource.data.used == true
+   && request.resource.data.usedBy == request.auth.uid
+   && getAfter(/databases/$(database)/documents/teamLinks/$(request.auth.uid)).data.code == code
+   && getAfter(/databases/$(database)/documents/teamLinks/$(request.auth.uid)).data.owner == resource.data.owner;
+ allow delete: if inviteVerified() && resource.data.owner == request.auth.uid;
+}
+match /teamLinks/{uid} {
+ allow get: if inviteVerified() && (request.auth.uid == uid || resource.data.owner == request.auth.uid);
+ allow list: if false;
+ allow create: if inviteVerified() && request.auth.uid == uid
+   && request.resource.data.keys().hasOnly(['owner','code'])
+   && request.resource.data.code is string
+   && request.resource.data.owner != uid
+   && get(/databases/$(database)/documents/teamInvites/$(request.resource.data.code)).data.used == false
+   && getAfter(/databases/$(database)/documents/teamInvites/$(request.resource.data.code)).data.used == true
+   && getAfter(/databases/$(database)/documents/teamInvites/$(request.resource.data.code)).data.usedBy == uid
+   && getAfter(/databases/$(database)/documents/teamInvites/$(request.resource.data.code)).data.owner == request.resource.data.owner;
+ allow update: if false;
+ allow delete: if inviteVerified() && (request.auth.uid == uid || resource.data.owner == request.auth.uid);
+}
