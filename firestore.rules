@@ -4,6 +4,28 @@ service cloud.firestore {
     function admin() {
       return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email == 'alisurchi133@gmail.com';
     }
+    function active(uid) {
+      let trial = /databases/$(database)/documents/trials/$(uid);
+      let sub = /databases/$(database)/documents/subscriptions/$(uid);
+      return admin() || (
+        request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && ((exists(sub) && (get(sub).data.plan == 'lifetime'
+          || (get(sub).data.expiresAt is int && get(sub).data.expiresAt > request.time.toMillis())))
+          || (exists(trial) && request.time < get(trial).data.startedAt + duration.value(24, 'h')))
+      );
+    }
+    match /admin/{document=**} {
+      allow read, write: if admin();
+    }
+    match /trials/{uid} {
+      allow read: if admin() || (request.auth != null && request.auth.uid == uid);
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasOnly(['startedAt'])
+        && request.resource.data.startedAt == request.time;
+      allow update, delete: if false;
+    }
     match /subscriptions/{uid} {
       allow read: if admin() || (request.auth != null && request.auth.uid == uid);
       allow write: if admin();
@@ -21,7 +43,7 @@ service cloud.firestore {
         && ((request.resource.data.plan == 'monthly' && request.resource.data.amount == 20) || (request.resource.data.plan == 'yearly' && request.resource.data.amount == 150) || (request.resource.data.plan == 'lifetime' && request.resource.data.amount == 400)));
     }
     match /privateBackups/{uid} {
-      allow read, create, update: if request.auth != null && request.auth.uid == uid;
+      allow read, create, update: if request.auth != null && request.auth.uid == uid && active(uid);
     }
     match /{document=**} {
       allow read, write: if false;
