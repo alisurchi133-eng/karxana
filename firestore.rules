@@ -1,6 +1,25 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function admin() {
+      return request.auth != null && request.auth.token.email_verified == true && request.auth.token.email == 'alisurchi133@gmail.com';
+    }
+    match /subscriptions/{uid} {
+      allow read: if admin() || (request.auth != null && request.auth.uid == uid);
+      allow write: if admin();
+    }
+    match /paymentRequests/{uid} {
+      allow read: if admin() || (request.auth != null && request.auth.uid == uid);
+      allow create, update: if admin() || (request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true
+        && (!exists(/databases/$(database)/documents/paymentRequests/$(uid)) || resource.data.status != 'pending')
+        && request.resource.data.keys().hasOnly(['email','phone','method','plan','amount','reference','status','createdAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.status == 'pending'
+        && request.resource.data.phone is string && request.resource.data.phone.size() >= 7 && request.resource.data.phone.size() <= 25
+        && request.resource.data.reference is string && request.resource.data.reference.size() <= 200
+        && request.resource.data.method in ['FIB','Qi']
+        && ((request.resource.data.plan == 'monthly' && request.resource.data.amount == 20) || (request.resource.data.plan == 'yearly' && request.resource.data.amount == 150) || (request.resource.data.plan == 'lifetime' && request.resource.data.amount == 400)));
+    }
     match /privateBackups/{uid} {
       allow read, create, update: if request.auth != null && request.auth.uid == uid;
     }
