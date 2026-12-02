@@ -1,6 +1,6 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendEmailVerification,onAuthStateChanged,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
-import {getFirestore,doc,getDocFromServer,runTransaction,collection,onSnapshot,setDoc,writeBatch,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
+import {getFirestore,doc,getDocFromServer,getDocsFromServer,runTransaction,collection,onSnapshot,setDoc,writeBatch,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 let auth,db,user,authReady,rev=null,base='',busy=false,timer,ready=false;
 const status=s=>{const e=panel.querySelector("#cloudStatus");e.textContent=s;e.hidden=!!user&&!/CONFLICT|نەکرا|وەستاوە|داتای نوێ|داتا زۆرە|Firebase:/.test(s)&&!s.startsWith("Cloud: auth/")&&!s.startsWith("Cloud: permission-")};
 const data=()=>JSON.stringify(window.KarkhanaLocal.read());
@@ -141,3 +141,17 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  const publishShared=document.createElement('button');publishShared.type='button';publishShared.textContent='هاوبەشکردنی پرۆژەکان';team.append(publishShared);
  const publishStatus=document.createElement('p');team.append(publishStatus);
  publishShared.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!ready||!u?.emailVerified)return;if(!confirm('ناوەڕۆکی پرۆژەکان بۆ سەرپەرشتیارانی مۆڵەتپێدراو هاوبەش بکرێت؟'))return;publishShared.disabled=true;try{const local=window.KarkhanaLocal.read();let count=0;for(const [id,p] of Object.entries(local.projects||{})){const payload={...p};const existing=await getDocFromServer(doc(db,'teams',u.uid,'projects',id));if(existing.exists())throw Error('Already shared: '+id);if(new TextEncoder().encode(JSON.stringify(payload)).length>800000)throw Error('Project too large: '+id);const batch=writeBatch(db);const entries=[];for(const [kind,key] of [['receipts','r'],['labor','w']])for(const [item,value] of Object.entries(local['projects/'+id+'/'+key]||{}))entries.push([kind,item,value]);if(entries.length>450)throw Error('Project migration exceeds safe batch limit: '+id);batch.set(doc(db,'teams',u.uid,'projects',id),payload);for(const [kind,item,value] of entries)batch.set(doc(db,'teams',u.uid,'projects',id,kind,item),value);batch.set(doc(collection(db,'teams',u.uid,'projects',id,'audit')),{actorUid:u.uid,actorEmail:u.email,at:serverTimestamp(),action:'publish',kind:'project',item:id});await batch.commit();count++}publishStatus.textContent='پرۆژە هاوبەش کرا: '+count}catch(e){publishStatus.textContent=e.message}finally{publishShared.disabled=false}};
+
+ // Explicit import with conflict protection: never silently overwrite owner records.
+ const importShared=document.createElement('button');importShared.type='button';importShared.textContent='وەرگرتنی داتای هاوبەش';team.append(importShared);
+ importShared.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!ready||busy||!u?.emailVerified)return;importShared.disabled=true;try{
+ const before=window.KarkhanaLocal.read(), baseline=JSON.stringify(before), next=JSON.parse(baseline);
+ const projects=await getDocsFromServer(collection(db,'teams',u.uid,'projects'));
+ let count=0;for(const p of projects.docs){if(!before.projects?.[p.id])continue;
+ for(const [kind,key] of [['receipts','r'],['labor','w']]){const path='projects/'+p.id+'/'+key;const snap=await getDocsFromServer(collection(db,'teams',u.uid,'projects',p.id,kind));const target=next[path]||(next[path]={});for(const d of snap.docs){if(Object.prototype.hasOwnProperty.call(target,d.id)){if(JSON.stringify(target[d.id])!==JSON.stringify(d.data()))throw Error('Conflict: '+p.id+'/'+d.id);continue}target[d.id]=d.data();count++}}
+ }
+ if(!count){publishStatus.textContent='هیچ تۆمارێکی نوێ نییە';return}
+ if(!confirm('زیادکردنی '+count+' تۆماری نوێ؟'))return;
+ if(auth.currentUser?.uid!==u.uid||!allowed||JSON.stringify(window.KarkhanaLocal.read())!==baseline)throw Error('Local data changed; retry');
+ window.KarkhanaLocal.replace(next);await push();publishStatus.textContent='تۆماری نوێ وەرگیرا: '+count;
+ }catch(e){publishStatus.textContent=e.message}finally{importShared.disabled=false}};
