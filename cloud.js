@@ -120,7 +120,15 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  let workspace=document.getElementById('delegatedWorkspace');
  if(!workspace){workspace=document.createElement('section');workspace.id='delegatedWorkspace';gate.append(workspace)}
  workspace.replaceChildren();const h=document.createElement('h2');h.textContent='پرۆژە هاوبەشەکان';workspace.append(h);
- const p=document.createElement('p');p.textContent='مۆڵەتی تیم تۆمار کراوە؛ هاوکاتکردنی پرۆژە هێشتا ئامادە نییە.';workspace.append(p);
- teamWorkspaceStop();teamWorkspaceStop=onSnapshot(member,{includeMetadataChanges:true},d=>{if(!d.metadata.fromCache&&!d.data()?.enabled){workspace.remove();teamWorkspaceStop();billingUI(u)}},()=>{workspace.remove();teamWorkspaceStop();billingUI(u)});
+ const list=document.createElement('div');workspace.append(list);
+ const stops=[];const show=(id,v)=>{let row=document.createElement('details');const title=document.createElement('summary');title.textContent=v.name||v.title||id;row.append(title);const out=document.createElement('pre');out.style.whiteSpace='pre-wrap';out.textContent=JSON.stringify(v,null,2);row.append(out);list.append(row);};
+ if(m.data().allProjects){stops.push(onSnapshot(collection(db,'teams',owner,'projects'),snap=>{list.replaceChildren();for(const d of snap.docs)show(d.id,d.data())},e=>{list.textContent=e.message}));}
+ else for(const id of m.data().projects||[]){try{const d=await getDocFromServer(doc(db,'teams',owner,'projects',id));if(d.exists())show(id,d.data())}catch(e){console.warn(e.code)}}
+ workspace.teamStops=stops;
+ teamWorkspaceStop();const memberStop=onSnapshot(member,{includeMetadataChanges:true},d=>{if(!d.metadata.fromCache&&!d.data()?.enabled){workspace.remove();teamWorkspaceStop();billingUI(u)}},()=>{workspace.remove();teamWorkspaceStop();billingUI(u)});teamWorkspaceStop=()=>{memberStop();for(const stop of stops)stop()};
  }
  authReady?.then(()=>onAuthStateChanged(auth,u=>{if(!u){teamWorkspaceStop();document.getElementById('delegatedWorkspace')?.remove();inviteBox.hidden=false;}}));
+
+ const publishShared=document.createElement('button');publishShared.type='button';publishShared.textContent='هاوبەشکردنی پرۆژەکان';team.append(publishShared);
+ const publishStatus=document.createElement('p');team.append(publishStatus);
+ publishShared.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!ready||!u?.emailVerified)return;if(!confirm('ناوەڕۆکی پرۆژەکان بۆ سەرپەرشتیارانی مۆڵەتپێدراو هاوبەش بکرێت؟'))return;publishShared.disabled=true;try{const local=window.KarkhanaLocal.read();let count=0;for(const [id,p] of Object.entries(local.projects||{})){const payload={...p,receipts:local['projects/'+id+'/r']||{},labor:local['projects/'+id+'/w']||{}};if(new TextEncoder().encode(JSON.stringify(payload)).length>800000)throw Error('Project too large: '+id);await setDoc(doc(db,'teams',u.uid,'projects',id),payload);count++}publishStatus.textContent='پرۆژە هاوبەش کرا: '+count}catch(e){publishStatus.textContent=e.message}finally{publishShared.disabled=false}};
