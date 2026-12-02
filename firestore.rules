@@ -142,6 +142,21 @@ match /teamLinks/{uid} {
      exists(/databases/$(database)/documents/teams/$(owner)/projects/$(project)) &&
      ((isTeamOwner(owner) && active(owner)) || teamMember(owner,project));
  }
+
+ // Append-only audit records; actor identity and timestamp are server checked.
+ match /teams/{owner}/projects/{project}/audit/{event} {
+   allow read: if isTeamOwner(owner);
+   allow create: if ((isTeamOwner(owner) && active(owner)) || teamMember(owner,project))
+     && request.resource.data.keys().hasOnly(['actorUid','actorEmail','at','action','kind','item'])
+     && request.resource.data.actorUid == request.auth.uid
+     && request.resource.data.actorEmail == request.auth.token.email
+     && request.resource.data.at == request.time
+     && request.resource.data.action in ['create','update','delete','publish']
+     && request.resource.data.kind in ['project','sheets','receipts','labor']
+     && request.resource.data.item is string
+     && request.resource.data.item.size() <= 200;
+   allow update,delete: if false;
+ }
  match /{document=**} { allow read, write: if false; }
  }
 }
