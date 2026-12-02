@@ -30,6 +30,8 @@ const billing=document.createElement('details');billing.style.cssText='padding:1
 let stopBilling=()=>{};
 const prices={monthly:20,yearly:150,lifetime:400};
 function billingUI(u){
+ if(u?.emailVerified){const current=u.uid;getDocFromServer(doc(db,'teamLinks',current)).then(d=>{if(auth.currentUser?.uid===current&&d.exists())openTeamWorkspace(u,d.data().owner)}).catch(()=>{});}
+
  stopBilling();gate.querySelector('#trialWelcome').hidden=!!u;if(publicPromo)publicPromo.hidden=!!u;access(false,'چوونەژوورەوە و پشکنینی مۆڵەت');billing.replaceChildren();billing.hidden=!u;if(!u)return;
  const summary=document.createElement('summary');summary.textContent='KARKHANA PRO';billing.append(summary);
  const body=document.createElement('div');billing.append(body);
@@ -101,8 +103,24 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  if(!u?.emailVerified){inviteStatus.textContent='سەرەتا بچۆ ژوورەوە و ئیمەیڵ پشتڕاست بکەرەوە';return}
  const code=e.currentTarget.elements.code.value.trim().toUpperCase().replace(/^KH-/,'');
  if(!/^[A-F0-9]{32}$/.test(code)){inviteStatus.textContent='کۆد نادروستە';return}
- try{await runTransaction(db,async t=>{const ir=doc(db,'teamInvites',code),lr=doc(db,'teamLinks',u.uid),i=await t.get(ir),l=await t.get(lr);if(l.exists())throw Error('Already linked');const v=i.data();if(!v||v.used||v.owner===u.uid||v.expiresAt.toMillis()<=Date.now())throw Error('Invalid invite');t.set(lr,{owner:v.owner,code});t.set(doc(db,'teams',v.owner,'members',u.email),{enabled:true,allProjects:v.allProjects,projects:v.projects});t.update(ir,{used:true,usedBy:u.uid})});inviteStatus.textContent='بانگهێشت تۆمار کرا؛ حساباتی هاوبەش هێشتا ئامادە نییە'}catch(e){inviteStatus.textContent=e.message}
+ try{await runTransaction(db,async t=>{const ir=doc(db,'teamInvites',code),lr=doc(db,'teamLinks',u.uid),i=await t.get(ir),l=await t.get(lr);if(l.exists())throw Error('Already linked');const v=i.data();if(!v||v.used||v.owner===u.uid||v.expiresAt.toMillis()<=Date.now())throw Error('Invalid invite');t.set(lr,{owner:v.owner,code});t.set(doc(db,'teams',v.owner,'members',u.email),{enabled:true,allProjects:v.allProjects,projects:v.projects});t.update(ir,{used:true,usedBy:u.uid})});inviteStatus.textContent='بانگهێشت تۆمار کرا';await openTeamWorkspace(u,(await getDocFromServer(doc(db,'teamLinks',u.uid))).data().owner)}catch(e){inviteStatus.textContent=e.message}
  };
  const makeInvite=document.createElement('button');makeInvite.type='button';makeInvite.textContent='Add Admin — دروستکردنی کۆد';team.prepend(makeInvite);
  const generated=document.createElement('p');makeInvite.after(generated);
  makeInvite.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!u?.emailVerified)return;const code=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();try{if(u.email==='alisurchi133@gmail.com')await setDoc(doc(db,'admin','teamOwners','owners',u.uid),{enabled:true});await setDoc(doc(db,'teamInvites',code),{owner:u.uid,createdAt:serverTimestamp(),expiresAt:new Date(Date.now()+86300000),used:false,allProjects:true,projects:[]});generated.textContent='KH-'+code;await navigator.clipboard.writeText('KH-'+code).catch(()=>{})}catch(e){generated.textContent=e.message}};
+
+ let teamWorkspaceStop=()=>{};
+ async function openTeamWorkspace(u,owner){
+ if(auth.currentUser?.uid!==u.uid)return;
+ const member=doc(db,'teams',owner,'members',u.email);
+ const m=await getDocFromServer(member);if(!m.data()?.enabled)return;
+ // Do not unlock the owner's application or private backup.
+ stopBilling();access(false,'حساباتی سەرپەرشتیار — بەبێ پارەدان');
+ billing.hidden=true;team.hidden=true;inviteBox.hidden=true;
+ let workspace=document.getElementById('delegatedWorkspace');
+ if(!workspace){workspace=document.createElement('section');workspace.id='delegatedWorkspace';gate.append(workspace)}
+ workspace.replaceChildren();const h=document.createElement('h2');h.textContent='پرۆژە هاوبەشەکان';workspace.append(h);
+ const p=document.createElement('p');p.textContent='مۆڵەتی تیم تۆمار کراوە؛ هاوکاتکردنی پرۆژە هێشتا ئامادە نییە.';workspace.append(p);
+ teamWorkspaceStop();teamWorkspaceStop=onSnapshot(member,{includeMetadataChanges:true},d=>{if(!d.metadata.fromCache&&!d.data()?.enabled){workspace.remove();teamWorkspaceStop();billingUI(u)}},()=>{workspace.remove();teamWorkspaceStop();billingUI(u)});
+ }
+ authReady?.then(()=>onAuthStateChanged(auth,u=>{if(!u){teamWorkspaceStop();document.getElementById('delegatedWorkspace')?.remove();inviteBox.hidden=false;}}));
