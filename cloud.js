@@ -438,20 +438,28 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  const identity=document.createElement('p');identity.textContent=u.email;identity.dir='ltr';identity.style.overflowWrap='anywhere';
  const switchUser=document.createElement('button');switchUser.type='button';switchUser.textContent='گۆڕینی هەژمار';switchUser.onclick=()=>el('cloudLogout').click();
  workspace.prepend(identity,leave,switchUser);switchUser.style.cssText='width:100%;padding:10px;background:none;color:white;border:0;font:inherit';
- const stops=[];const show=(id,v)=>{let row=document.createElement('details');row.style.cssText='margin:10px 0;padding:12px;border:1px solid #567c6d;border-radius:12px';const title=document.createElement('summary');title.textContent=v.name||v.title||id;row.append(title);const out=document.createElement('pre');out.style.whiteSpace='pre-wrap';out.textContent=JSON.stringify(v,null,2);row.append(out);list.append(row);
- for(const kind of ['receipts','labor','sheets']){
- const section=document.createElement('section');row.append(section);const heading=document.createElement('h3');heading.textContent=kind;section.append(heading);
- const rows=document.createElement('div');section.append(rows);
- const col=collection(db,'teams',owner,'projects',id,kind);
- const save=async(item,value,action)=>{const batch=writeBatch(db);const target=doc(col,item);if(action==='delete')batch.delete(target);else batch.set(target,value);batch.set(doc(collection(db,'teams',owner,'projects',id,'audit')),{actorUid:u.uid,actorEmail:u.email,at:serverTimestamp(),action,kind,item});await batch.commit()};
- const edit=async(item,value,action)=>{const raw=prompt('JSON — '+kind,JSON.stringify(value));if(raw===null)return;try{const parsed=JSON.parse(raw);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Invalid data');await save(item,parsed,action)}catch(e){alert(e.message)}};
- const add=document.createElement('button');add.textContent='زیادکردن';add.onclick=()=>edit(doc(col).id,{},'create');section.append(add);
- stops.push(onSnapshot(col,snap=>{rows.replaceChildren();for(const d of snap.docs){const line=document.createElement('div');const label=document.createElement('span');label.textContent=JSON.stringify(d.data());line.append(label);const b=document.createElement('button');b.textContent='دەستکاری';b.onclick=()=>edit(d.id,d.data(),'update');line.append(b);const del=document.createElement('button');del.textContent='سڕینەوە';del.onclick=async()=>{if(confirm('بسڕێتەوە؟'))try{await save(d.id,null,'delete')}catch(e){alert(e.message)}};line.append(del);rows.append(line)}},e=>{rows.textContent=e.message}));
- }};
-
+ const style=document.createElement('style');
+ style.textContent=`
+ #delegatedWorkspace{max-width:650px;margin:0 auto;overflow-wrap:anywhere}
+ #delegatedWorkspace details,#delegatedWorkspace article,#delegatedWorkspace form{background:#202622;border:1px solid #486354;padding:12px;border-radius:14px;margin:10px 0}
+ #delegatedWorkspace summary{cursor:pointer;padding:8px;font-weight:bold}
+ #delegatedWorkspace button{min-height:44px;padding:9px 12px;background:#215844;border:1px solid #54886e;color:white;border-radius:10px;margin:4px;font:inherit}
+ #delegatedWorkspace button:disabled{opacity:.6}
+ #delegatedWorkspace article button:last-child{background:#422624;border-color:#9f534b}
+ #delegatedWorkspace input,#delegatedWorkspace select{box-sizing:border-box;display:block;width:100%;min-height:44px;padding:9px;border-radius:8px;background:#151815;color:white;border:1px solid #637e70;font-size:16px;margin:5px 0 12px;color-scheme:dark}
+ #delegatedWorkspace p{font-size:14px;line-height:1.65;color:#c6d9ce}
+ #delegatedWorkspace details>button{width:100%;margin:12px 0 0}
+ `;workspace.append(style);
+ const stops=[];
+ const show=(id,v)=>{
+  const row=document.createElement('details'),title=document.createElement('summary');
+  title.textContent=v.name||v.title||id;row.append(title);list.append(row);
+  const dispose=sharedProjectEditor({root:row,project:v,id,owner,u,live:()=>turn===epoch&&auth.currentUser?.uid===u.uid});
+  row.dispose=dispose;stops.push(dispose);
+ };
  const pages=new Map();
  const renderProjects=docs=>{
-  for(const [id,page] of pages)if(!docs.some(d=>d.id===id)){page.remove();pages.delete(id)}
+  for(const [id,page] of pages)if(!docs.some(d=>d.id===id)){page.dispose();page.remove();pages.delete(id)}
   for(const d of docs)if(!pages.has(d.id)){show(d.id,d.data());pages.set(d.id,list.lastChild)}
   if(!pages.size)list.textContent='هێشتا پرۆژەیەک هاوبەش نەکراوە';
  };
@@ -482,6 +490,7 @@ async function seed(u,selected){const local=window.KarkhanaLocal.read();let coun
  }
  function classifyShared(target,id,value,key){
   if(!/^[a-zA-Z0-9_-]+$/.test(id)||id in Object.prototype||!value||typeof value!=='object'||Array.isArray(value))return 'invalid';
+  if(value._removed===true)return Object.hasOwn(target,id)?'changed':'same';
   if(Object.prototype.hasOwnProperty.call(target,id)&&sameRecord(target[id],value))return 'same';
   if('id' in value&&value.id!==id)return 'invalid';
   if(key==='r'&&(!Number.isInteger(value.sheet)||value.sheet<1||value.sheet>10000||!Number.isInteger(value.slot)||value.slot<1||value.slot>30))return 'invalid';
@@ -496,8 +505,8 @@ async function seed(u,selected){const local=window.KarkhanaLocal.read();let coun
   const details=document.createElement('details'),title=document.createElement('summary');
   const {local,remote,id,project,key}=row;
   const label=key==='r'?'وەسڵ '+(local.no||remote.no||id):'کرێکار '+(local.date||remote.date||id);
-  title.textContent=project+' • '+label;details.append(title);
-  for(const k of new Set([...Object.keys(local),...Object.keys(remote)])){
+  title.textContent=project+' • '+label+(remote._removed===true?' • لە تیم سڕاوەتەوە':'');details.append(title);
+  if(remote._removed!==true)for(const k of new Set([...Object.keys(local),...Object.keys(remote)])){
    if(sameRecord(local[k],remote[k]))continue;
    const line=document.createElement('div');
    line.style.cssText='padding:8px;border-bottom:1px solid #555;white-space:pre-wrap';
@@ -506,7 +515,7 @@ async function seed(u,selected){const local=window.KarkhanaLocal.read();let coun
    details.append(line);
   }
   const labelBox=document.createElement('label'),box=document.createElement('input');
-  box.type='checkbox';labelBox.append(box,' وەشانی هاوبەش وەربگرە');details.append(labelBox);
+  box.type='checkbox';labelBox.append(box,remote._removed===true?' لە تۆمارەکانی خۆمیش بیسڕەوە':' وەشانی هاوبەش وەربگرە');details.append(labelBox);
   review.append(details);row.box=box;
  }
  importShared.onclick=async()=>{
@@ -555,14 +564,18 @@ async function seed(u,selected){const local=window.KarkhanaLocal.read();let coun
    review.append(apply,cancel);
    apply.onclick=async()=>{
     const chosen=selected();
-    if(chosen.length&&!confirm('وەشانی هاوبەش جێگەی '+chosen.length+' تۆماری هەڵبژێردراو بگرێتەوە؟'))return;
+    const deletions=chosen.filter(r=>r.remote._removed===true).length;
+    if(chosen.length&&!confirm('دەستکاریی '+(chosen.length-deletions)+' تۆمار و سڕینەوەی '+deletions+' تۆمار لە هەژماری خۆت؟'))return;
     const rows=added.concat(chosen);
     if(!rows.length)return;
     importShared.disabled=true;review.inert=true;apply.disabled=true;
     try{
      check();
      const next=JSON.parse(baseline);
-     for(const row of rows)(next[row.path]??={})[row.id]=row.remote;
+     for(const row of rows){
+      if(row.remote._removed===true)delete next[row.path][row.id];
+      else (next[row.path]??={})[row.id]=row.remote;
+     }
      if(new TextEncoder().encode(JSON.stringify(next)).length>850000)throw Error('قەبارەی داتا زۆرە، وەرنەگیرا.');
      for(const row of chosen){
       const fresh=await getDocFromServer(row.ref);
@@ -580,3 +593,182 @@ async function seed(u,selected){const local=window.KarkhanaLocal.read();let coun
   }catch(e){if(current())publishStatus.textContent=teamError(e)}
   finally{importShared.disabled=false}
  };
+
+// The supervisor edits a scoped, in-memory copy. Only shared document paths are writable here.
+function sheetNumbers(project,rows){
+ const n=Math.max(1,Math.min(10000,Number(project.sheets)||1));
+ const ids=new Set(Array.from({length:n},(_,i)=>i+1));
+ for(const [id,s] of rows.sheets){
+  const k=Number(id);
+  if(Number.isInteger(k)&&k>=1&&k<=10000){if(s.deleted)ids.delete(k);else ids.add(k)}
+ }
+ for(const r of rows.receipts.values())if(!r._removed&&Number.isInteger(r.sheet)&&r.sheet>=1&&r.sheet<=10000)ids.add(r.sheet);
+ return [...ids].sort((a,b)=>a-b);
+}
+function freeSlot(rows,sheet){
+ const taken=new Set([...rows.receipts.values()].filter(r=>!r._removed&&r.sheet===sheet).map(r=>r.slot));
+ for(let n=1;n<=30;n++)if(!taken.has(n))return n;
+ throw Error('شیت پڕە. شیتێکی نوێ زیاد بکە.');
+}
+function sharedProjectEditor({root,project,id,owner,u,live}){
+ const create=(tag,text='')=>{const el=document.createElement(tag);el.textContent=text;return el};
+ const button=(text,fn)=>{const el=create('button',text);el.type='button';el.onclick=fn;return el};
+ const path=['teams',owner,'projects',id];
+ const collections=['receipts','labor','sheets'];
+ const rows={receipts:new Map(),labor:new Map(),sheets:new Map()};
+ const active=new Set(),unsub=[];
+ const tools=create('div'),status=create('p'),content=create('div'),editBox=create('div');
+ status.setAttribute('role','status');
+ const load=button('دابەزاندنی زانیارییەکان',download);
+ root.append(load,status,tools,editBox,content);
+ let generation=0,selected=1,mode='receipts',writing=false;
+ const ok=()=>live()&&root.isConnected;
+ const current=()=>ok()&&active.size===3;
+ function stop(){
+  ++generation;
+  for(const off of unsub.splice(0))off();
+  active.clear();for(const map of Object.values(rows))map.clear();
+  tools.replaceChildren();content.replaceChildren();editBox.replaceChildren();
+ }
+ function download(){
+  if(!ok()||writing)return;
+  if(editBox.childElementCount&&!confirm('دەستکارییە پاشەکەوتنەکراوەکان لاببرێن؟'))return;
+  stop();const ticket=generation;
+  load.disabled=true;status.textContent='داتای پرۆژەکە دادەبەزێت…';
+  for(const kind of collections){
+   unsub.push(onSnapshot(collection(db,...path,kind),{includeMetadataChanges:true},snap=>{
+    if(!ok()||generation!==ticket||snap.metadata.fromCache||snap.metadata.hasPendingWrites)return;
+    rows[kind]=new Map(snap.docs.map(d=>[d.id,d.data()]));
+    active.add(kind);
+    if(current()){
+     load.textContent='نوێکردنەوە';load.disabled=false;
+     if(!tools.childElementCount){
+      status.textContent='داتا دابەزی. گۆڕانکارییەکان لە پرۆژەی هاوبەش پاشەکەوت دەبن.';
+      tools.append(button('شیت و وەسڵ',()=>switchTab('receipts')),button('کرێکاران',()=>switchTab('labor')),button('داگرتنی فایل',exportCopy));
+     }
+     render();
+    }
+   },err=>{if(generation===ticket){stop();status.textContent=teamError(err);load.disabled=false}}));
+  }
+ }
+ function switchTab(next){
+  if(writing||editBox.childElementCount&&!confirm('دەستکارییەکان لاببرێن؟'))return;
+  editBox.replaceChildren();mode=next;render();
+ }
+ function exportCopy(){
+  if(!current())return;
+  const payload={name:project.name||project.title||id,sheets:sheetNumbers(project,rows)};
+  for(const k of ['receipts','labor'])payload[k]=Object.fromEntries([...rows[k]].filter(([,v])=>!v._removed));
+  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
+  const a=create('a');a.href=url;a.download='Karkhana-'+id+'.json';root.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }
+ async function save(kind,item,old,value,action){
+  if(!current()||writing)return;
+  writing=true;root.inert=true;status.textContent='پاشەکەوتکردن…';
+  const target=doc(db,...path,kind,item),audit=doc(collection(db,...path,'audit'));
+  const sheet=kind==='receipts'?String(value.sheet):null;
+  const marker=sheet?doc(db,...path,'sheets',sheet):null;
+  const expected=sheet?rows.sheets.get(sheet):null;
+  const ticket=generation;
+  try{
+   await runTransaction(db,async tx=>{
+    const source=await tx.get(target);
+    const guard=marker?await tx.get(marker):null;
+    if(ticket!==generation||!current()||!sameRecord(source.data(),old)||(guard&&!sameRecord(guard.data(),expected)))throw Error('داتا گۆڕاوە. نوێکردنەوە دابگرە.');
+    if(guard?.data()?.deleted)throw Error('شیتەکە سڕاوەتەوە.');
+    if(guard)tx.set(marker,{revision:serverTimestamp()},{merge:true});
+    tx.set(target,value);
+    tx.set(audit,{actorUid:u.uid,actorEmail:u.email,at:serverTimestamp(),action,kind,item});
+   });
+   if(!current())return;
+   editBox.replaceChildren();status.textContent='لە پرۆژەی هاوبەش پاشەکەوت کرا.';
+   if(kind==='sheets'&&!value.deleted)selected=Number(item);
+   render();
+  }catch(err){if(current()){status.textContent=teamError(err);alert(status.textContent)}}
+  finally{writing=false;root.inert=false}
+ }
+ function changeSheet(remove){
+  const nums=sheetNumbers(project,rows);
+  const n=remove?selected:(nums.at(-1)||0)+1;
+  if(n>10000||!n)return;
+  if(remove&&!confirm('شیتی بەتاڵی '+n+' لە تیم بسڕێتەوە؟'))return;
+  const old=rows.sheets.get(String(n));
+  save('sheets',String(n),old,{number:n,deleted:remove,revision:serverTimestamp()},remove?'delete':'create');
+ }
+ function edit(kind,item,old){
+  const receipt=kind==='receipts',v=old||{},sheet=old?.sheet??selected;
+  const form=create('form');form.append(create('h3',(old?'دەستکاری ':'زیادکردنی ')+(receipt?'وەسڵ • شیت '+sheet:'کاری ڕۆژانە')));
+  const fields=[];
+  function field(k,title,type='text',fallback=''){
+   const label=create('label',title);
+   const input=create(type==='select'?'select':'input');
+   if(type==='select'){
+    for(const currency of ['iqd','usd']){const op=create('option',currency==='iqd'?'دینار':'دۆلار');op.value=currency;input.append(op)}
+   }else input.type=type;
+   input.name=k;input.value=v[k]??fallback;
+   if(type==='number'){input.step=k==='count'?'1':'any';input.min=k==='count'?'1':'0';input.inputMode='decimal'}
+   if(type==='text')input.maxLength=2000;
+   input.required=['date','count','name'].includes(k);
+   fields.push([k,input]);label.append(input);form.append(label);
+  }
+  const now=new Date();
+  field('date','بەروار','date',new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10));
+  if(receipt){
+   field('no','ژمارەی وەسڵ');field('sub','بابەت');field('iqd','دینار','number');field('usd','دۆلار','number');
+  }else{
+   field('name','ناوی کرێکار یان گرووپ','text','کرێکاران');field('cur','دراو','select','iqd');
+   field('count','ژمارەی کرێکاران','number',1);
+   for(const [k,t] of Object.entries({wage:'کرێی ڕۆژانە',tr:'هاتووچۆ',food:'خواردن',drill:'درێل',compressor:'کۆمپرێسەر',extra:'زیادە'}))field(k,t,'number');
+  }
+  field('note','تێبینی');
+  const submit=create('button','پاشەکەوتکردن');submit.type='submit';
+  form.append(submit,button('پاشگەزبوونەوە',()=>{editBox.replaceChildren();render()}));
+  form.onsubmit=e=>{
+   e.preventDefault();
+   if(!current())return;
+   try{
+    const value={...v,t:v.t||Date.now()};
+    for(const [k,input] of fields)value[k]=input.type==='number'?Number(input.value||0):input.value.trim();
+    if(receipt){
+     if(!value.no&&!value.sub&&!value.usd&&!value.iqd)throw Error('زانیاریی وەسڵ بنووسە.');
+     if(!old&&!sheetNumbers(project,rows).includes(sheet))throw Error('شیت بوونی نییە.');
+     if(!old)Object.assign(value,{sheet,slot:freeSlot(rows,sheet),img:'',proofStatus:'unknown',by:u.email});
+     if(value.no&&[...rows.receipts].some(([key,r])=>key!==item&&!r._removed&&r.date===value.date&&String(r.no)===value.no)&&!confirm('ژمارە و بەروار دووبارەن. پاشەکەوت بکرێت؟'))return;
+    }else value.wd=['یەکشەممە','دووشەممە','سێشەممە','چوارشەممە','پێنجشەممە','هەینی','شەممە'][new Date(value.date+'T12:00:00').getDay()];
+    save(kind,item||doc(collection(db,...path,kind)).id,old,value,old?'update':'create');
+   }catch(err){alert(err.message)}
+  };
+  content.hidden=true;editBox.replaceChildren(form);editBox.scrollIntoView({block:'start'});
+ }
+ function render(){
+  const receipt=mode==='receipts',kind=mode;content.hidden=!!editBox.childElementCount;
+  content.replaceChildren();
+  const nums=sheetNumbers(project,rows);
+  if(!nums.includes(selected))selected=nums[0];
+  const entries=[...rows[kind]].filter(([,v])=>!v._removed&&(!receipt||v.sheet===selected));
+  entries.sort((a,b)=>receipt?a[1].slot-b[1].slot:String(b[1].date).localeCompare(String(a[1].date)));
+  if(receipt){
+   const select=create('select');
+   select.setAttribute('aria-label','هەڵبژاردنی شیت');
+   for(const n of nums){const opt=create('option','شیت '+n);opt.value=n;opt.selected=n===selected;select.append(opt)}
+   select.onchange=()=>{selected=Number(select.value);render()};
+   if(nums.length)content.append(select);
+   content.append(button('＋ شیت',()=>changeSheet(false)));
+   if(selected&&!entries.length)content.append(button('سڕینەوەی شیتی بەتاڵ',()=>changeSheet(true)));
+   if(!selected)return;
+  }
+  content.append(button(receipt?'＋ وەسڵ':'＋ کاری ڕۆژانە',()=>edit(kind)));
+  if(!entries.length)content.append(create('p','هێشتا تۆمار نییە.'));
+  for(const [item,v] of entries){
+   const card=create('article');
+   card.append(create('strong',receipt?['وەسڵ',v.no,v.sub].filter(Boolean).join(' • '):v.name||'کرێکاران'));
+   const amount=receipt?[(v.iqd||0)+' IQD',(v.usd||0)+' USD'].join(' • '):((v.count??1)*(v.wage||0)+['tr','food','drill','compressor','extra'].reduce((a,k)=>a+Number(v[k]||0),0))+' '+(v.cur==='usd'?'USD':'IQD');
+   card.append(create('p',[v.date,amount,v.note].filter(Boolean).join(' • ')));
+   card.append(button('دەستکاری',()=>edit(kind,item,v)),button('سڕینەوە',()=>{
+    if(confirm('ئەم تۆمارە لە پرۆژەی هاوبەش بسڕێتەوە؟'))save(kind,item,v,{...v,_removed:true},'delete');
+   }));
+   content.append(card);
+  }
+ }
+ return stop;
+}
