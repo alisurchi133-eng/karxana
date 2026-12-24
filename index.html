@@ -222,7 +222,7 @@ function toast(m,bad){toastEl.textContent=m;toastEl.className='show'+(bad?' bad'
 /* ---------- store: shared db, or memory when db is unavailable ---------- */
 const mem=(()=>{try{return JSON.parse(localStorage.getItem('karkhana-v12')||'{}')}catch(e){return {}}})(),lis={};
 function persist(){localStorage.setItem('karkhana-v12',JSON.stringify(mem));window.dispatchEvent(new Event('karxana-save'))}
-window.KarkhanaLocal={read(){return Object.fromEntries(Object.entries(mem).filter(([k])=>!k.endsWith('/img')))},replace(remote){localStorage.setItem('karxana-before-cloud',JSON.stringify(mem));for(const k of Object.keys(mem))if(!k.endsWith('/img'))delete mem[k];Object.assign(mem,remote);persist();for(const k of Object.keys(lis))emit(k);render()}};
+window.KarkhanaLocal={read(){return Object.fromEntries(Object.entries(mem).filter(([k])=>!k.endsWith('/img')))},replace(remote){const previous=JSON.stringify(mem);localStorage.setItem('karxana-before-cloud',previous);try{for(const k of Object.keys(mem))if(!k.endsWith('/img'))delete mem[k];Object.assign(mem,remote);persist()}catch(e){for(const k of Object.keys(mem))delete mem[k];Object.assign(mem,JSON.parse(previous));throw e}for(const k of Object.keys(lis))emit(k);render()}};
 function emit(c){const l=Object.entries(mem[c]||{}).map(([id,d])=>({id,...d}));(lis[c]||[]).forEach(f=>f(l))}
 const S={
   sub(c,cb){if(db)return db.collection(c).onSnapshot(s=>cb(s.docs.map(d=>({id:d.id,...d.data()}))),e=>toast('هاوکاتکردن ڕاوەستا ('+(e&&e.code||'')+')',1));(lis[c]=lis[c]||[]).push(cb);emit(c);return()=>{}},
@@ -695,7 +695,7 @@ async function boot(){const pill=document.getElementById('sync');
 boot();
 }
 </script>
-<script type="module" src="./cloud.js?v=google-email-1"></script>
+<script type="module" src="./cloud.js?v=compare-1"></script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});</script>
 </body>
 </html>
