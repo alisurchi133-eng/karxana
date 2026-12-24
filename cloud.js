@@ -13,7 +13,7 @@ const mount=()=>{if(document.getElementById('gateAccount')&&!window.__karxanaAll
 const el=id=>panel.querySelector('#'+id);let registering=false;
 function showAccount(create){registering=create;el('accountTitle').textContent=create?'دروستکردنی حساب':'چوونەژوورەوە';el('accountPassword').autocomplete=create?'new-password':'current-password';el('accountError').textContent='';el('accountForm').reset();el('accountDialog').showModal()}
 el('cloudRegister').onclick=()=>showAccount(true);el('cloudLogin').onclick=()=>showAccount(false);el('accountCancel').onclick=()=>el('accountDialog').close();
-el('accountForm').onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type=submit]');submit.disabled=true;try{await authReady;await (registering?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,el('accountEmail').value.trim(),el('accountPassword').value);el('accountDialog').close()}catch(e){el('accountError').textContent=e.code||e.message}finally{el('accountPassword').value='';submit.disabled=false}};
+el('accountForm').onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type=submit]');submit.disabled=true;try{await authReady;await (registering?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,el('accountEmail').value.trim(),el('accountPassword').value);el('accountDialog').close()}catch(e){el('accountError').textContent=authMessage(e)}finally{el('accountPassword').value='';submit.disabled=false}};
 el('cloudLogout').onclick=async()=>{if(!auth||busy)return;await push();ready=false;await signOut(auth)};el('cloudPull').onclick=pull;
 try{const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);authReady=setPersistence(auth,browserLocalPersistence);authReady.then(()=>onAuthStateChanged(auth,u=>{user=u;ready=false;rev=null;base='';for(const id of ['cloudRegister','cloudLogin'])el(id).hidden=!!u;for(const id of ['cloudLogout','cloudPull'])el(id).hidden=!u;el("cloudMenu").hidden=!u;el("cloudMenu").open=false;el("cloudName").textContent=u?(u.displayName||u.email?.split("@")[0]||"بەکارهێنەر"):"";el("cloudStatus").hidden=!!u;if(!u)status('Cloud: چوونەژوورەوە بکە')})).catch(e=>status('Firebase: '+(e.code||e.message)));}catch(e){status('Firebase: '+e.message)}
 window.addEventListener('karxana-save',()=>{clearTimeout(timer);timer=setTimeout(push,700)});
@@ -31,7 +31,70 @@ let stopBilling=()=>{};
 const prices={monthly:20,yearly:150,lifetime:400};
 
 let epoch=0;
+let stopVerification=()=>{};
+function authMessage(e){
+ if(e.code==='auth/too-many-requests')return 'Firebase کاتیانە داواکارییەکانی ڕاگرتووە. تکایە دواتر هەوڵ بدەرەوە.';
+ if(e.code==='auth/network-request-failed')return 'پەیوەندیی ئینتەرنێت بپشکنە.';
+ return e.code||e.message;
+}
+function verificationUI(u,body,turn){
+ const key='karxana-verify-'+u.uid;
+ const hint=document.createElement('p'),msg=document.createElement('p');
+ const check=document.createElement('button'),send=document.createElement('button');
+ hint.textContent='ئیمەیڵی '+u.email+' بپشکنە، هەروەها Spam. لینکی پشتڕاستکردنەوە بکەرەوە و بگەڕێوە بۆ ئەم پەڕەیە.';
+ msg.setAttribute('role','status');
+ check.textContent='پشتڕاستم کردەوە، بپشکنە';
+ body.append(hint,check,send,msg);
+ let pending=false,until=0,lastCheck=0,limited=false;
+ const live=()=>turn===epoch&&auth.currentUser?.uid===u.uid;
+ function cooldown(ms,throttled){
+  until=Date.now()+ms;limited=throttled;
+  try{localStorage.setItem(key,JSON.stringify({until,limited}))}catch{}
+ }
+ function update(){
+  try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.until>until){until=saved.until;limited=saved.limited}}catch{}
+  const left=Math.max(0,Math.ceil((until-Date.now())/1000));
+  check.disabled=pending||Date.now()-lastCheck<10000;
+  send.disabled=pending||left>0;
+  const title=left?'ناردنەوە ('+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+')':'ناردنی لینکی پشتڕاستکردنەوە';
+  if(send.textContent!==title)send.textContent=title;
+  if(left&&limited&&!msg.textContent)msg.textContent='ناردن کاتیانە ڕاگیراوە. ئەگەر نامەت پێگەیشتووە، هەمان لینک بکەرەوە.';
+ }
+ async function refresh(){
+  if(!live()||pending||Date.now()-lastCheck<10000)return;
+  pending=true;lastCheck=Date.now();update();
+  try{
+   await u.reload();
+   if(!live())return;
+   if(!u.emailVerified){msg.textContent='هێشتا پشتڕاست نەکراوەتەوە. دوای کردنەوەی لینکەکە دووبارە بپشکنە.';return}
+   await u.getIdToken(true);
+   if(live())await billingUI(u);
+  }catch(e){msg.textContent=authMessage(e)}
+  finally{pending=false;if(live())update()}
+ }
+ check.onclick=refresh;
+ send.onclick=async()=>{
+  update();if(!live()||send.disabled)return;
+  pending=true;update();
+  try{
+   await sendEmailVerification(u);
+   cooldown(120000,false);
+   msg.textContent='نامەکە نێردرا. لینکی ناو ئیمەیڵەکە بکەرەوە.';
+  }catch(e){
+   if(e.code==='auth/too-many-requests'){
+    cooldown(900000,true);
+    msg.textContent='Firebase کاتیانە ناردنی ڕاگرتووە. ئەگەر پێشتر نامەت پێگەیشتووە، هەمان لینک بکەرەوە. کاتی ڕێگەدانەوە لەلایەن Firebase دیاری دەکرێت.';
+   }else msg.textContent=authMessage(e);
+  }finally{pending=false;if(live())update()}
+ };
+ const resume=()=>{if(document.visibilityState==='visible')refresh()};
+ document.addEventListener('visibilitychange',resume);
+ update();const tick=setInterval(update,1000);
+ stopVerification=()=>{clearInterval(tick);document.removeEventListener('visibilitychange',resume)};
+}
 async function billingUI(u){
+ stopVerification();
+ joinForm.querySelector('button').hidden=!!u&&!u.emailVerified;
  const turn=++epoch;
  teamWorkspaceStop();
  document.getElementById('delegatedWorkspace')?.remove();
@@ -61,7 +124,14 @@ async function billingUI(u){
  const summary=document.createElement('summary');summary.textContent='KARKHANA PRO';billing.append(summary);
  const body=document.createElement('div');billing.append(body);
  const admin=u.email==='alisurchi133@gmail.com'&&u.emailVerified;
- if(!u.emailVerified){billing.open=true;const b=document.createElement('button');b.textContent='پشتڕاستکردنەوەی ئیمەیل';b.onclick=async()=>{try{await sendEmailVerification(u);alert('ئیمەیلی پشتڕاستکردنەوە نێردرا؛ دوای پشتڕاستکردنەوە پەڕەکە نوێ بکەوە')}catch(e){alert(e.message)}};body.append(b);return}
+ if(!u.emailVerified){
+  billing.open=true;summary.textContent='پشتڕاستکردنەوەی ئیمەیڵ';
+  el('cloudPull').hidden=true;
+  gate.querySelector('#gateStatus').textContent=incoming?'بانگهێشتی سەرپەرشتیار':'پشتڕاستکردنەوەی هەژمار';
+  inviteStatus.textContent=incoming?'بانگهێشتەکەت لێرە دەمێنێتەوە.':'';
+  verificationUI(u,body,turn);return
+ }
+ billing.open=false;
  if(admin){
  access(true,'Admin');
  const list=document.createElement('div');body.append(list);
@@ -83,14 +153,14 @@ async function billingUI(u){
  form.onsubmit=async e=>{e.preventDefault();if(!live||paidActive()||pending)return;const v=new FormData(form);const plan=v.get('plan');try{await setDoc(req,{email:u.email,phone:v.get('phone'),method:v.get('method'),plan,amount:prices[plan],reference:'',status:'pending',createdAt:serverTimestamp()});form.reset();showDestination();alert('داواکاری نێردرا بۆ Admin')}catch(e){alert(e.message)}};
 }
 authReady?.then(()=>onAuthStateChanged(auth,async u=>{
- teamWorkspaceStop();epoch++;
+ stopVerification();teamWorkspaceStop();epoch++;
  document.getElementById('delegatedWorkspace')?.remove();
  generated.replaceChildren();inviteStatus.textContent='';
  formTeam.reset();formTeam.hidden=false;formTeam.elements.all.onchange();team.open=false;team.querySelector('#choices').replaceChildren();
  team.hidden=true;teamStop();teamUid='';
  access(false,'پشکنینی هەژمار…');
  if(!u){inviteBox.querySelector('form').reset();billingUI(null);return}
- try{await u.reload();await u.getIdToken(true);if(auth.currentUser?.uid===u.uid)billingUI(auth.currentUser)}catch(e){if(auth.currentUser?.uid===u.uid)billingUI(u);console.warn('Billing auth refresh',e.code)}
+ try{await u.reload();if(u.emailVerified)await u.getIdToken(true);if(auth.currentUser?.uid===u.uid)billingUI(auth.currentUser)}catch(e){if(auth.currentUser?.uid===u.uid)billingUI(u);console.warn('Billing auth refresh',e.code)}
 }));
 
  // Team invitation management. Does not grant access to private backups.
