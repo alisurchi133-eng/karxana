@@ -6,7 +6,7 @@ const status=s=>{const e=panel.querySelector("#cloudStatus");e.textContent=s;e.h
 const data=()=>JSON.stringify(window.KarkhanaLocal.read());
 const ref=()=>doc(db,'privateBackups',user.uid);
 async function push(){if(!ready||!user||busy)return;const payload=data();if(payload===base)return;if(new TextEncoder().encode(payload).length>850000){status('داتا زۆرە؛ Backup پێویستە');return}busy=true;try{const next=await runTransaction(db,async t=>{const r=ref(),s=await t.get(r),n=s.exists()?s.data().revision:0;if(n!==rev)throw Error('CONFLICT');t.set(r,{revision:n+1,payload,updatedAt:Date.now()});return n+1});rev=next;base=payload;status('Cloud: سەیڤ کرا')}catch(e){status(e.message==='CONFLICT'?'Cloud: داتای نوێ لە ئامێرێکی تر؛ Refresh Cloud بکە':'Cloud: سەیڤ نەکرا — '+e.code);if(e.message==='CONFLICT')ready=false}finally{busy=false}}
-async function pull(){if(!user||busy||!allowed)return;const account=user.uid;ready=false;busy=true;try{const s=await getDocFromServer(ref());if(user?.uid!==account||!allowed)return;const local=data();if(s.exists()){const remote=s.data().payload;if(remote!==local){if(!confirm('داتای Cloud دابەزێنرێت؟ کۆپی داتای ناوخۆیی پێش گۆڕین هەڵدەگیرێت.')){status('Cloud: وەستاوە');return}window.KarkhanaLocal.replace(JSON.parse(remote));}rev=s.data().revision;base=remote;}else{rev=0;base='';if(local!=='{}'&&!confirm('داتای ئەم ئامێرە بۆ ئەکاونتەکەت باربکرێت؟'))return;}ready=true;status('Cloud: پەیوەستە');}catch(e){status('Cloud: '+(e.code||e.message))}finally{busy=false}if(ready)push()}
+async function pull(){if(!user||busy||!allowed)return;const account=user.uid,session=epoch;ready=false;busy=true;try{const s=await getDocFromServer(ref());if(session!==epoch||user?.uid!==account||!allowed)return;const local=data();if(s.exists()){const remote=s.data().payload;if(remote!==local){if(!confirm('داتای Cloud دابەزێنرێت؟ کۆپی داتای ناوخۆیی پێش گۆڕین هەڵدەگیرێت.')){status('Cloud: وەستاوە');return}window.KarkhanaLocal.replace(JSON.parse(remote));}rev=s.data().revision;base=remote;}else{rev=0;base='';if(local!=='{}'&&!confirm('داتای ئەم ئامێرە بۆ ئەکاونتەکەت باربکرێت؟'))return;}ready=true;status('Cloud: پەیوەستە');}catch(e){status('Cloud: '+(e.code||e.message))}finally{busy=false}if(ready)push()}
 const config={apiKey:"AIzaSyAgQvkSbi3lDNGoYO8cHVJfsDEz4Ps2DZg",authDomain:"karxana.firebaseapp.com",projectId:"karxana",storageBucket:"karxana.firebasestorage.app",messagingSenderId:"944672091352",appId:"1:944672091352:web:6cdadcf82108df9ed0fbad"};
 const panel=document.createElement('section');panel.id='accountPanel';panel.innerHTML=`<div class="account-actions"><button id="cloudGoogle" type="button" disabled>بە Google بەردەوام بە</button><div id="googleNotice" role="status"></div><button id="cloudLogin">چوونەژوورەوە بە ئیمەیڵ</button><button id="cloudRegister">دروستکردنی هەژمار بە ئیمەیڵ</button><details id="cloudMenu" hidden style="width:100%"><summary id="cloudName" style="cursor:pointer;overflow-wrap:anywhere"></summary><button id="cloudLogout" hidden>چوونەدەرەوە</button><button id="cloudPull" hidden>نوێکردنەوەی حسابات</button></details></div><small id="cloudStatus" role="status">Cloud: ئامادەکاری</small><dialog id="accountDialog"><form id="accountForm"><h3 id="accountTitle"></h3><label>ئیمەیڵ<input id="accountEmail" type="email" required autocomplete="email"></label><label>پاسوۆرد<input id="accountPassword" type="password" required minlength="6"></label><p id="accountError" role="alert"></p><button type="submit">بەردەوام بە</button><button type="button" id="accountCancel">داخستن</button></form></dialog>`;
 const mount=()=>{if(document.getElementById('gateAccount')&&!window.__karxanaAllowed)return;const slot=document.getElementById('accountSlot');if(slot&&!slot.contains(panel))slot.append(panel)};mount();new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});
@@ -51,7 +51,7 @@ googleButton.onclick=async()=>{
 function showAccount(create){registering=create;el('accountTitle').textContent=create?'دروستکردنی حساب':'چوونەژوورەوە';el('accountPassword').autocomplete=create?'new-password':'current-password';el('accountError').textContent='';el('accountForm').reset();el('accountDialog').showModal()}
 el('cloudRegister').onclick=()=>showAccount(true);el('cloudLogin').onclick=()=>showAccount(false);el('accountCancel').onclick=()=>el('accountDialog').close();
 el('accountForm').onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type=submit]');submit.disabled=true;try{await authReady;await (registering?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,el('accountEmail').value.trim(),el('accountPassword').value);el('accountDialog').close()}catch(e){el('accountError').textContent=authMessage(e)}finally{el('accountPassword').value='';submit.disabled=false}};
-el('cloudLogout').onclick=async()=>{if(!auth||busy)return;await push();ready=false;await signOut(auth)};el('cloudPull').onclick=pull;
+el('cloudLogout').onclick=async()=>{if(!auth||busy)return;await push();ready=false;setView(false);await signOut(auth)};el('cloudPull').onclick=()=>loadPersonal(epoch);
 try{const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);authReady=setPersistence(auth,browserLocalPersistence);authReady.then(()=>onAuthStateChanged(auth,u=>{user=u;googleButton.hidden=!!u?.emailVerified;googleButton.disabled=false;googleNotice.textContent='';ready=false;rev=null;base='';for(const id of ['cloudRegister','cloudLogin'])el(id).hidden=!!u;for(const id of ['cloudLogout','cloudPull'])el(id).hidden=!u;el("cloudMenu").hidden=!u;el("cloudMenu").open=false;el("cloudName").textContent=u?(u.displayName||u.email?.split("@")[0]||"بەکارهێنەر"):"";el("cloudStatus").hidden=!!u;if(!u)status('Cloud: چوونەژوورەوە بکە')})).catch(e=>status('Firebase: '+(e.code||e.message)));}catch(e){status('Firebase: '+e.message)}
 window.addEventListener('karxana-save',()=>{clearTimeout(timer);timer=setTimeout(push,700)});
 
@@ -60,7 +60,24 @@ window.KarkhanaCloud = Object.freeze({ async getIdToken(){ await authReady; awai
 
 const gate=document.createElement('div');gate.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#161616;color:white;overflow:auto;padding:24px;direction:rtl';gate.innerHTML='<h2>کارخانە | KARKHANA PRO</h2><p id="gateStatus">پشکنینی مۆڵەت…</p><section id="trialWelcome" style="max-width:520px;margin:24px auto;padding:20px;border:1px solid #58977b;border-radius:14px;background:#202b27;text-align:center"><h2 style="color:#a5e5c7;margin:0 0 12px">🎁 ٢٤ کاتژمێر بە خۆڕایی</h2><p style="line-height:1.9;color:#fff">بە Google یان بە ئیمەیڵ و پاسوۆرد تۆمار بکە. کارخانە بۆ یەک ڕۆژ بە خۆڕایی تاقی بکەرەوە. دوای تەواوبوونی تریال، پلانی مانگانە، ساڵانە یان هەمیشەیی هەڵبژێرە.</p><p style="color:#c4d5cc">تەنها یەک جار بۆ هەر ئەکاونت — بەبێ پارەدانی پێشوەختە</p></section><div id="gateAccount"></div>';document.body.append(gate);const publicPromo=document.getElementById('publicPromo');if(publicPromo)gate.insertBefore(publicPromo,gate.querySelector('#trialWelcome'));
 let allowed=false,expiry=0;
-function access(ok,message){const was=allowed;allowed=ok;window.__karxanaAllowed=ok;gate.hidden=ok;gate.style.display=ok?'none':'block';gate.querySelector('#gateStatus').textContent=message;if(!ok){gate.querySelector('#gateAccount').append(panel);ready=false}else{mount();if(!was)pull()}}
+async function loadPersonal(turn){
+ const account=user?.uid;
+ const valid=()=>turn===epoch&&allowed&&account&&account===auth.currentUser?.uid;
+ while(busy&&valid())await new Promise(resolve=>setTimeout(resolve,100));
+ if(!valid())return;
+ const mine=wantsMine();
+ if(mine)status('Cloud: بارکردنی پرۆژەکان…');
+ await pull();
+ if(!mine||!valid()||!wantsMine())return;
+ if(ready){
+  window.KarkhanaLocal.showProjects?.(user.email);
+  placeSwitch();
+ }else{
+  status('Cloud: بارکردنی پرۆژەکان تەواو نەکرا. نوێکردنەوەی حسابات دابگرە.');
+  el('cloudMenu').open=true;
+ }
+}
+function access(ok,message){const was=allowed;allowed=ok;window.__karxanaAllowed=ok;gate.hidden=ok;gate.style.display=ok?'none':'block';gate.querySelector('#gateStatus').textContent=message;if(!ok){gate.querySelector('#gateAccount').append(panel);ready=false}else{mount();if(!was)loadPersonal(epoch)}}
 gate.insertBefore(gate.querySelector('#gateAccount'),publicPromo||gate.querySelector('#trialWelcome'));gate.querySelector('#gateAccount').append(panel); 
 const billingStyle=document.createElement('style');billingStyle.textContent='#accountPanel #cloudGoogle{background:#fff!important;color:#202124!important;border:1px solid #747775!important;border-radius:24px!important;font-weight:600;min-height:46px} #googleNotice:empty{display:none} #googleNotice{font-size:14px;line-height:1.65} #gateAccount{max-width:520px;margin:24px auto} #accountPanel label{color:#eee!important;display:block;margin:10px 0} #accountPanel input,#accountPanel select{background:#252525!important;color:#fff!important;border:1px solid #777!important;padding:12px;border-radius:8px;width:100%;box-sizing:border-box;color-scheme:dark} #accountPanel button{background:#245e49!important;color:#fff!important;border:1px solid #58977b!important;padding:10px 16px;border-radius:8px;margin:4px}';document.head.append(billingStyle);
 const billing=document.createElement('details');billing.style.cssText='padding:12px;border:1px solid #888;border-radius:12px;margin:8px 0';panel.append(billing);
@@ -129,7 +146,52 @@ function verificationUI(u,body,turn){
  update();const tick=setInterval(update,1000);
  stopVerification=()=>{clearInterval(tick);document.removeEventListener('visibilitychange',resume)};
 }
+// View selection belongs to this browser tab, never to the team membership.
+const teamSwitch=document.createElement('button');
+teamSwitch.type='button';teamSwitch.className='btn';teamSwitch.hidden=true;
+teamSwitch.textContent='پرۆژە هاوبەشەکان';
+teamSwitch.style.cssText='width:100%;margin:10px 0;min-height:46px';
+const wantsMine=()=>new URL(location.href).searchParams.get('view')==='mine';
+function setView(mine){
+ const url=new URL(location.href);
+ if(mine)url.searchParams.set('view','mine');else url.searchParams.delete('view');
+ history.replaceState(history.state,'',url);
+}
+function placeSwitch(){
+ const host=allowed&&document.getElementById('projectSwitch');
+ if(host){if(teamSwitch.parentNode!==host)host.append(teamSwitch)}
+ else if(teamSwitch.parentNode!==panel)panel.insertBefore(teamSwitch,inviteBox);
+}
+new MutationObserver(placeSwitch).observe(document.body,{childList:true,subtree:true});
+function offerShared(u,owner){
+ teamSwitch.hidden=false;placeSwitch();
+ teamSwitch.onclick=async()=>{
+  if(auth.currentUser?.uid!==u.uid||teamSwitch.disabled)return;
+  teamSwitch.disabled=true;
+  try{
+   if(busy){alert('پاشەکەوتکردن تەواو بێت، پاشان دووبارە هەوڵ بدەرەوە.');return}
+   if(ready&&data()!==base){
+    await push();
+    if(!ready||data()!==base){alert('گۆڕانکارییەکانت هێشتا لە Cloud پاشەکەوت نەکراون.');return}
+   }
+   const turn=epoch;
+   if(auth.currentUser?.uid!==u.uid)return;
+   const opened=await openTeamWorkspace(u,owner,turn);
+   if(!opened&&turn===epoch)alert('دەستگەیشتن بە تیم چالاک نییە. لە مقاوڵ بپرسە.');
+  }catch(e){alert(teamError(e))}
+  finally{teamSwitch.disabled=false}
+ };
+}
+function showMine(u,turn,button){
+ if(turn!==epoch||auth.currentUser?.uid!==u.uid)return;
+ button.disabled=true;
+ setView(true);
+ return billingUI(u);
+}
+
 async function billingUI(u){
+ teamSwitch.hidden=true;teamSwitch.onclick=null;
+
  stopVerification();
  googleButton.hidden=!!u?.emailVerified;
  googleButton.textContent=u&&!u.emailVerified?'بە هەمان ئیمەیڵ لە Google بچۆ ژوورەوە':'بە Google بەردەوام بە';
@@ -144,6 +206,16 @@ async function billingUI(u){
  billing.hidden=true;
  const incoming=inviteCode(location.hash)||googleInvite;
  if(incoming){
+  if(u?.emailVerified){
+   try{
+    const saved=await getDocFromServer(doc(db,'teamLinks',u.uid));
+    if(turn!==epoch||auth.currentUser?.uid!==u.uid)return;
+    if(saved.data()?.code===incoming&&await openTeamWorkspace(u,saved.data().owner,turn)){
+     clearLink();return;
+    }
+   }catch(e){if(turn!==epoch)return}
+  }
+  if(turn!==epoch||auth.currentUser?.uid!==u?.uid)return;
   joinForm.elements.code.value='KH-'+incoming;joinForm.querySelector('label').hidden=true;
   inviteBox.open=true;skipJoin.hidden=false;el('cloudPull').hidden=true;
   gate.querySelector('#trialWelcome').hidden=true;if(publicPromo)publicPromo.hidden=true;
@@ -155,11 +227,15 @@ async function billingUI(u){
   try{
    const link=await getDocFromServer(doc(db,'teamLinks',u.uid));
    if(turn!==epoch||auth.currentUser?.uid!==u.uid)return;
-   if(link.exists()&&await openTeamWorkspace(u,link.data().owner,turn))return;
+   if(link.exists()){
+    const owner=link.data().owner;
+    if(!wantsMine()&&await openTeamWorkspace(u,owner,turn))return;
+    if(turn===epoch)offerShared(u,owner);
+   }
   }catch(e){if(turn===epoch)inviteStatus.textContent=teamError(e)}
  }
  if(turn!==epoch||auth.currentUser?.uid!==u?.uid)return;
- stopBilling();gate.querySelector('#trialWelcome').hidden=!!u;if(publicPromo)publicPromo.hidden=!!u;access(false,'چوونەژوورەوە و پشکنینی مۆڵەت');billing.replaceChildren();billing.hidden=!u;if(!u)return;
+ stopBilling();gate.scrollTop=0;gate.querySelector('#trialWelcome').hidden=!!u;if(publicPromo)publicPromo.hidden=!!u;access(false,'چوونەژوورەوە و پشکنینی مۆڵەت');billing.replaceChildren();billing.hidden=!u;if(!u)return;
  const summary=document.createElement('summary');summary.textContent='KARKHANA PRO';billing.append(summary);
  const body=document.createElement('div');billing.append(body);
  const admin=u.email==='alisurchi133@gmail.com'&&u.emailVerified;
@@ -185,14 +261,14 @@ async function billingUI(u){
  const req=doc(db,'paymentRequests',u.uid);const unsub=onSnapshot(req,d=>{state.textContent=d.exists()?({pending:'داواکاری نێردرا؛ چاوەڕوانی پشتڕاستکردنەوە',approved:'پارەدان پشتڕاست کرایەوە',rejected:'پارەدان سەرکەوتوو نەبوو'}[d.data().status]||d.data().status):'';pending=d.data()?.status==='pending';check()},e=>state.textContent=e.message);
  const license=document.createElement('p');body.prepend(license);
  let trialEnd=0,paid=null,live=false,pending=false;const paidActive=()=>paid?.plan==='lifetime'||Number(paid?.expiresAt)>Date.now();
- const check=()=>{if(turn!==epoch)return;const activePaid=live&&paidActive();form.hidden=activePaid||pending;form.style.display=form.hidden?'none':'';if(activePaid){billing.open=false;summary.textContent='KARKHANA PRO — '+(paid.plan==='lifetime'?'هەمیشەیی':new Date(Number(paid.expiresAt)).toLocaleDateString());}else{summary.textContent='KARKHANA PRO';}const end=Math.max(trialEnd,Number(paid?.expiresAt)||0);const ok=live&&(paid?.plan==='lifetime'||end>Date.now());license.textContent=ok?(paid?.plan==='lifetime'?'Lifetime':'Active — '+new Date(end).toLocaleString()):'مۆڵەت چالاک نییە';access(ok,license.textContent);};
+ const check=()=>{if(turn!==epoch||document.getElementById("delegatedWorkspace"))return;const activePaid=live&&paidActive();form.hidden=activePaid||pending;form.style.display=form.hidden?'none':'';if(activePaid){billing.open=false;summary.textContent='KARKHANA PRO — '+(paid.plan==='lifetime'?'هەمیشەیی':new Date(Number(paid.expiresAt)).toLocaleDateString());}else{summary.textContent='KARKHANA PRO';}const end=Math.max(trialEnd,Number(paid?.expiresAt)||0);const ok=live&&(paid?.plan==='lifetime'||end>Date.now());license.textContent=ok?(paid?.plan==='lifetime'?'Lifetime':'Active — '+new Date(end).toLocaleString()):'مۆڵەت چالاک نییە';access(ok,!ok&&wantsMine()&&live?'مۆڵەتی هەژماری تایبەت چالاک نییە. بۆ بینینی پرۆژەکانی تیم، پرۆژە هاوبەشەکان دابگرە.':license.textContent);};
  const trial=doc(db,'trials',u.uid);
  runTransaction(db,async t=>{const d=await t.get(trial);if(!d.exists())t.set(trial,{startedAt:serverTimestamp()})}).then(async()=>{const d=await getDocFromServer(trial);trialEnd=(d.data()?.startedAt?.toMillis()||0)+86400000;check()}).catch(e=>{license.textContent=e.message});
  const unsub2=onSnapshot(doc(db,'subscriptions',u.uid),{includeMetadataChanges:true},d=>{paid=d.data();live=!d.metadata.fromCache;check()},e=>{live=false;check()});const tick=setInterval(check,1000);stopBilling=()=>{unsub();unsub2();clearInterval(tick)};
  form.onsubmit=async e=>{e.preventDefault();if(!live||paidActive()||pending)return;const v=new FormData(form);const plan=v.get('plan');try{await setDoc(req,{email:u.email,phone:v.get('phone'),method:v.get('method'),plan,amount:prices[plan],reference:'',status:'pending',createdAt:serverTimestamp()});form.reset();showDestination();alert('داواکاری نێردرا بۆ Admin')}catch(e){alert(e.message)}};
 }
 authReady?.then(()=>onAuthStateChanged(auth,async u=>{
- stopVerification();teamWorkspaceStop();epoch++;
+ stopVerification();teamWorkspaceStop();epoch++;if(!u||wantsMine())window.dispatchEvent(new Event('karxana-account-change'));teamSwitch.hidden=true;teamSwitch.onclick=null;
  document.getElementById('delegatedWorkspace')?.remove();
  review.replaceChildren();review.onchange=null;publishStatus.textContent='';generated.replaceChildren();inviteStatus.textContent='';
  formTeam.reset();formTeam.hidden=false;formTeam.elements.all.onchange();team.open=false;team.querySelector('#choices').replaceChildren();
@@ -346,17 +422,23 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  if(auth.currentUser?.uid!==u.uid)return;
  const member=doc(db,'teams',owner,'members',u.email);
  const m=await getDocFromServer(member);if(turn!==epoch||auth.currentUser?.uid!==u.uid||!m.data()?.enabled||(m.data().uid&&m.data().uid!==u.uid))return false;
+ if(allowed&&(busy||(ready&&base!==data())))throw Error('چاوەڕێی پاشەکەوتکردنی گۆڕانکارییەکان بکە.');
+ setView(false);teamSwitch.hidden=true;
  teamWorkspaceStop();el('cloudPull').hidden=true;
  // Do not unlock the owner's application or private backup.
- stopBilling();access(false,'حساباتی سەرپەرشتیار — بەبێ پارەدان');
+ stopBilling();access(false,'حساباتی سەرپەرشتیار — بەبێ پارەدان');gate.scrollTop=0;el('cloudStatus').hidden=true;el('cloudMenu').open=false;
  billing.hidden=true;team.hidden=true;inviteBox.hidden=true;
  let workspace=document.getElementById('delegatedWorkspace');
  if(!workspace){workspace=document.createElement('section');workspace.id='delegatedWorkspace';gate.append(workspace)}
  workspace.replaceChildren();const h=document.createElement('h2');h.textContent='پرۆژە هاوبەشەکان';workspace.append(h);
  const list=document.createElement('div');workspace.append(list);
- const leave=document.createElement('button');leave.textContent='گەڕانەوە بۆ هەژماری خۆم';
- leave.onclick=async()=>{try{await deleteDoc(doc(db,'teamLinks',u.uid));billingUI(u)}catch(e){alert(teamError(e))}};workspace.append(leave);
- const stops=[];const show=(id,v)=>{let row=document.createElement('details');const title=document.createElement('summary');title.textContent=v.name||v.title||id;row.append(title);const out=document.createElement('pre');out.style.whiteSpace='pre-wrap';out.textContent=JSON.stringify(v,null,2);row.append(out);list.append(row);
+ const leave=document.createElement('button');leave.type='button';leave.textContent='پرۆژەکانی خۆم';
+ leave.style.cssText='width:100%;padding:14px;background:#245e49;border:1px solid #58977b;color:white;font:inherit;border-radius:12px';
+ leave.onclick=()=>showMine(u,turn,leave);
+ const identity=document.createElement('p');identity.textContent=u.email;identity.dir='ltr';identity.style.overflowWrap='anywhere';
+ const switchUser=document.createElement('button');switchUser.type='button';switchUser.textContent='گۆڕینی هەژمار';switchUser.onclick=()=>el('cloudLogout').click();
+ workspace.prepend(identity,leave,switchUser);switchUser.style.cssText='width:100%;padding:10px;background:none;color:white;border:0;font:inherit';
+ const stops=[];const show=(id,v)=>{let row=document.createElement('details');row.style.cssText='margin:10px 0;padding:12px;border:1px solid #567c6d;border-radius:12px';const title=document.createElement('summary');title.textContent=v.name||v.title||id;row.append(title);const out=document.createElement('pre');out.style.whiteSpace='pre-wrap';out.textContent=JSON.stringify(v,null,2);row.append(out);list.append(row);
  for(const kind of ['receipts','labor','sheets']){
  const section=document.createElement('section');row.append(section);const heading=document.createElement('h3');heading.textContent=kind;section.append(heading);
  const rows=document.createElement('div');section.append(rows);
