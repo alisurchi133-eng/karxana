@@ -194,7 +194,7 @@ async function billingUI(u){
 authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  stopVerification();teamWorkspaceStop();epoch++;
  document.getElementById('delegatedWorkspace')?.remove();
- generated.replaceChildren();inviteStatus.textContent='';
+ review.replaceChildren();review.onchange=null;publishStatus.textContent='';generated.replaceChildren();inviteStatus.textContent='';
  formTeam.reset();formTeam.hidden=false;formTeam.elements.all.onchange();team.open=false;team.querySelector('#choices').replaceChildren();
  team.hidden=true;teamStop();teamUid='';
  access(false,'پشکنینی هەژمار…');
@@ -249,7 +249,7 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  const u=auth?.currentUser;
  const ok=!!(allowed&&u?.emailVerified);
  team.hidden=!ok;
- if(!ok){teamStop();teamStop=()=>{};teamUid='';team.open=false;team.querySelector('#teamMembers').replaceChildren();return}
+ if(!ok){if(review.childElementCount){review.replaceChildren();review.onchange=null;publishStatus.textContent=''}teamStop();teamStop=()=>{};teamUid='';team.open=false;team.querySelector('#teamMembers').replaceChildren();return}
  if(teamUid===u.uid)return;
  teamStop();teamUid=u.uid;
  const list=team.querySelector('#teamMembers'),status=team.querySelector('#teamStatus');
@@ -391,17 +391,110 @@ async function seed(u,selected){const local=window.KarkhanaLocal.read();let coun
  const publishStatus=document.createElement('p');more.append(publishStatus);
  publishShared.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!ready||!u?.emailVerified)return;if(!confirm('ناوەڕۆکی پرۆژەکان بۆ سەرپەرشتیارانی مۆڵەتپێدراو هاوبەش بکرێت؟'))return;publishShared.disabled=true;try{const count=await seed(u,null);publishStatus.textContent='پرۆژە هاوبەش کرا: '+count}catch(e){publishStatus.textContent=e.message}finally{publishShared.disabled=false}};
 
- // Explicit import with conflict protection: never silently overwrite owner records.
- const importShared=document.createElement('button');importShared.type='button';importShared.textContent='وەرگرتنی داتای هاوبەش';more.append(importShared);
- importShared.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!ready||busy||!u?.emailVerified)return;importShared.disabled=true;try{
- const before=window.KarkhanaLocal.read(), baseline=JSON.stringify(before), next=JSON.parse(baseline);
- const projects=await getDocsFromServer(collection(db,'teams',u.uid,'projects'));
- let count=0;for(const p of projects.docs){if(!before.projects?.[p.id])continue;
- for(const [kind,key] of [['receipts','r'],['labor','w']]){const path='projects/'+p.id+'/'+key;const snap=await getDocsFromServer(collection(db,'teams',u.uid,'projects',p.id,kind));const target=next[path]||(next[path]={});for(const d of snap.docs){if(Object.prototype.hasOwnProperty.call(target,d.id)){if(JSON.stringify(target[d.id])!==JSON.stringify(d.data()))throw Error('Conflict: '+p.id+'/'+d.id);continue}target[d.id]=d.data();count++}}
+ // Compare Firestore maps by value, retaining order for arrays.
+ function sameRecord(a,b){
+  if(a===b)return true;
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+  const keys=Object.keys(a);
+  return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&sameRecord(a[k],b[k]));
  }
- if(!count){publishStatus.textContent='هیچ تۆمارێکی نوێ نییە';return}
- if(!confirm('زیادکردنی '+count+' تۆماری نوێ؟'))return;
- if(auth.currentUser?.uid!==u.uid||!allowed||JSON.stringify(window.KarkhanaLocal.read())!==baseline)throw Error('Local data changed; retry');
- window.KarkhanaLocal.replace(next);await push();publishStatus.textContent='تۆماری نوێ وەرگیرا: '+count;
- }catch(e){publishStatus.textContent=e.message}finally{importShared.disabled=false}};
-
+ function classifyShared(target,id,value,key){
+  if(!/^[a-zA-Z0-9_-]+$/.test(id)||id in Object.prototype||!value||typeof value!=='object'||Array.isArray(value))return 'invalid';
+  if(Object.prototype.hasOwnProperty.call(target,id)&&sameRecord(target[id],value))return 'same';
+  if('id' in value&&value.id!==id)return 'invalid';
+  if(key==='r'&&(!Number.isInteger(value.sheet)||value.sheet<1||value.sheet>10000||!Number.isInteger(value.slot)||value.slot<1||value.slot>30))return 'invalid';
+  if(key==='w'&&(typeof value.date!=='string'||!/^\d{4}-\d\d-\d\d$/.test(value.date)))return 'invalid';
+  return Object.prototype.hasOwnProperty.call(target,id)?'changed':'added';
+ }
+ const importShared=document.createElement('button'),review=document.createElement('section');
+ importShared.type='button';importShared.textContent='وەرگرتنی داتای هاوبەش';more.append(importShared,review);
+ review.style.cssText='overflow-wrap:anywhere;line-height:1.8';
+ const fieldNames={no:'ژمارە',date:'بەروار',sub:'بابەت',usd:'دۆلار',iqd:'دینار',sheet:'شیت',slot:'ڕیز',note:'تێبینی',img:'وێنە',by:'تۆمارکەر',t:'کات',name:'ناو'};
+ function renderChange(row){
+  const details=document.createElement('details'),title=document.createElement('summary');
+  const {local,remote,id,project,key}=row;
+  const label=key==='r'?'وەسڵ '+(local.no||remote.no||id):'کرێکار '+(local.date||remote.date||id);
+  title.textContent=project+' • '+label;details.append(title);
+  for(const k of new Set([...Object.keys(local),...Object.keys(remote)])){
+   if(sameRecord(local[k],remote[k]))continue;
+   const line=document.createElement('div');
+   line.style.cssText='padding:8px;border-bottom:1px solid #555;white-space:pre-wrap';
+   const show=v=>v===undefined?'—':JSON.stringify(v);
+   line.textContent=(Object.hasOwn(fieldNames,k)?fieldNames[k]:k)+'\nلای تۆ  '+show(local[k])+'\nهاوبەش  '+show(remote[k]);
+   details.append(line);
+  }
+  const labelBox=document.createElement('label'),box=document.createElement('input');
+  box.type='checkbox';labelBox.append(box,' وەشانی هاوبەش وەربگرە');details.append(labelBox);
+  review.append(details);row.box=box;
+ }
+ importShared.onclick=async()=>{
+  const u=auth?.currentUser,session=epoch;
+  const current=()=>session===epoch&&auth.currentUser?.uid===u?.uid&&allowed;
+  if(!current()||!ready||busy||!u?.emailVerified){publishStatus.textContent='چاوەڕێی پەیوەندی Cloud بکە، پاشان دووبارە هەوڵ بدەرەوە.';return}
+  review.replaceChildren();importShared.disabled=true;publishStatus.textContent='بەراوردکردنی تۆمارەکان…';
+  try{
+   const baseline=data(),before=JSON.parse(baseline),changes=[],added=[];
+   let invalid=0;
+   function check(){
+    if(!current()||!ready||busy||data()!==baseline)throw Error('داتا گۆڕاوە. دووبارە وەرگرتنی داتا دابگرە.');
+   }
+   const projects=await getDocsFromServer(collection(db,'teams',u.uid,'projects'));
+   for(const p of projects.docs){
+    if(!Object.hasOwn(before.projects||{},p.id))continue;
+    for(const [kind,key] of [['receipts','r'],['labor','w']]){
+     check();
+     const path='projects/'+p.id+'/'+key,target=before[path]||{};
+     const snap=await getDocsFromServer(collection(db,'teams',u.uid,'projects',p.id,kind));
+     for(const d of snap.docs){
+      const remote=d.data(),result=classifyShared(target,d.id,remote,key);
+      if(result==='same')continue;
+      if(result==='invalid'){invalid++;continue}
+      (result==='added'?added:changes).push({id:d.id,ref:d.ref,local:target[d.id],remote,path,key,project:before.projects[p.id].name||p.id});
+     }
+    }
+   }
+   check();
+   const skipped=invalid?' • تۆماری ناتەواو وەرنەگیراو  '+invalid:'';
+   if(!added.length&&!changes.length){publishStatus.textContent=(invalid?'هیچ تۆمارێک وەرنەگیرا':'هیچ تۆمارێکی نوێ یان گۆڕدراو بۆ وەرگرتن نییە.')+skipped;return}
+   publishStatus.textContent='نوێ  '+added.length+' • جیاواز  '+changes.length+skipped;
+   if(changes.length){
+    const help=document.createElement('p');help.textContent='بۆ بینینی جیاوازییەکان ناوی تۆمارەکە دابگرە. ئەگەر هەڵینەبژێریت وەشانی خۆت دەمێنێتەوە.';review.append(help);
+    changes.forEach(renderChange);
+   }
+   const apply=document.createElement('button'),cancel=document.createElement('button');
+   const selected=()=>changes.filter(row=>row.box.checked);
+   const update=()=>{
+    const n=selected().length;
+    apply.disabled=!added.length&&!n;
+    apply.textContent='وەرگرتنی '+(added.length+n)+' تۆمار'+(n?' • گۆڕینی '+n:'');
+   };
+   review.onchange=update;update();cancel.textContent='داخستن';
+   cancel.onclick=()=>{review.replaceChildren();review.onchange=null;publishStatus.textContent='هیچ گۆڕانکارییەک نەکرا.'};
+   review.append(apply,cancel);
+   apply.onclick=async()=>{
+    const chosen=selected();
+    if(chosen.length&&!confirm('وەشانی هاوبەش جێگەی '+chosen.length+' تۆماری هەڵبژێردراو بگرێتەوە؟'))return;
+    const rows=added.concat(chosen);
+    if(!rows.length)return;
+    importShared.disabled=true;review.inert=true;apply.disabled=true;
+    try{
+     check();
+     const next=JSON.parse(baseline);
+     for(const row of rows)(next[row.path]??={})[row.id]=row.remote;
+     if(new TextEncoder().encode(JSON.stringify(next)).length>850000)throw Error('قەبارەی داتا زۆرە، وەرنەگیرا.');
+     for(const row of chosen){
+      const fresh=await getDocFromServer(row.ref);
+      if(!fresh.exists()||!sameRecord(fresh.data(),row.remote))throw Error('تۆماری هاوبەش گۆڕاوە. دووبارە بەراوردی بکە.');
+     }
+     const backup=await getDocFromServer(ref());
+     check();
+     if((backup.exists()?backup.data().revision:0)!==rev)throw Error('داتای Cloud گۆڕاوە. سەرەتا نوێکردنەوەی حسابات دابگرە.');
+     window.KarkhanaLocal.replace(next);
+     review.replaceChildren();review.onchange=null;await push();
+     if(current())publishStatus.textContent=base===data()?'وەرگیرا  '+rows.length+' • وەشانی خۆت پارێزرا  '+(changes.length-chosen.length)+skipped:'لە ئامێرەکە پاشەکەوت کرا، پاشەکەوتکردنی Cloud پشتڕاست نەکرایەوە.';
+    }catch(e){if(current())publishStatus.textContent=teamError(e)}
+    finally{review.inert=false;importShared.disabled=false;update()}
+   };
+  }catch(e){if(current())publishStatus.textContent=teamError(e)}
+  finally{importShared.disabled=false}
+ };
