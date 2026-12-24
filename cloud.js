@@ -1,5 +1,5 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js';
-import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendEmailVerification,onAuthStateChanged,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {getAuth,GoogleAuthProvider,signInWithPopup,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendEmailVerification,onAuthStateChanged,setPersistence,browserLocalPersistence} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {getFirestore,doc,deleteDoc,getDocFromServer,getDocsFromServer,runTransaction,collection,onSnapshot,setDoc,writeBatch,serverTimestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 let auth,db,user,authReady,rev=null,base='',busy=false,timer,ready=false;
 const status=s=>{const e=panel.querySelector("#cloudStatus");e.textContent=s;e.hidden=!!user&&!/CONFLICT|نەکرا|وەستاوە|داتای نوێ|داتا زۆرە|Firebase:/.test(s)&&!s.startsWith("Cloud: auth/")&&!s.startsWith("Cloud: permission-")};
@@ -8,24 +8,61 @@ const ref=()=>doc(db,'privateBackups',user.uid);
 async function push(){if(!ready||!user||busy)return;const payload=data();if(payload===base)return;if(new TextEncoder().encode(payload).length>850000){status('داتا زۆرە؛ Backup پێویستە');return}busy=true;try{const next=await runTransaction(db,async t=>{const r=ref(),s=await t.get(r),n=s.exists()?s.data().revision:0;if(n!==rev)throw Error('CONFLICT');t.set(r,{revision:n+1,payload,updatedAt:Date.now()});return n+1});rev=next;base=payload;status('Cloud: سەیڤ کرا')}catch(e){status(e.message==='CONFLICT'?'Cloud: داتای نوێ لە ئامێرێکی تر؛ Refresh Cloud بکە':'Cloud: سەیڤ نەکرا — '+e.code);if(e.message==='CONFLICT')ready=false}finally{busy=false}}
 async function pull(){if(!user||busy||!allowed)return;const account=user.uid;ready=false;busy=true;try{const s=await getDocFromServer(ref());if(user?.uid!==account||!allowed)return;const local=data();if(s.exists()){const remote=s.data().payload;if(remote!==local){if(!confirm('داتای Cloud دابەزێنرێت؟ کۆپی داتای ناوخۆیی پێش گۆڕین هەڵدەگیرێت.')){status('Cloud: وەستاوە');return}window.KarkhanaLocal.replace(JSON.parse(remote));}rev=s.data().revision;base=remote;}else{rev=0;base='';if(local!=='{}'&&!confirm('داتای ئەم ئامێرە بۆ ئەکاونتەکەت باربکرێت؟'))return;}ready=true;status('Cloud: پەیوەستە');}catch(e){status('Cloud: '+(e.code||e.message))}finally{busy=false}if(ready)push()}
 const config={apiKey:"AIzaSyAgQvkSbi3lDNGoYO8cHVJfsDEz4Ps2DZg",authDomain:"karxana.firebaseapp.com",projectId:"karxana",storageBucket:"karxana.firebasestorage.app",messagingSenderId:"944672091352",appId:"1:944672091352:web:6cdadcf82108df9ed0fbad"};
-const panel=document.createElement('section');panel.id='accountPanel';panel.innerHTML=`<div class="account-actions"><button id="cloudRegister">دروستکردنی حساب</button><button id="cloudLogin">چوونەژوورەوە</button><details id="cloudMenu" hidden style="width:100%"><summary id="cloudName" style="cursor:pointer;overflow-wrap:anywhere"></summary><button id="cloudLogout" hidden>چوونەدەرەوە</button><button id="cloudPull" hidden>نوێکردنەوەی حسابات</button></details></div><small id="cloudStatus" role="status">Cloud: ئامادەکاری</small><dialog id="accountDialog"><form id="accountForm"><h3 id="accountTitle"></h3><label>ئیمەیڵ<input id="accountEmail" type="email" required autocomplete="email"></label><label>پاسوۆرد<input id="accountPassword" type="password" required minlength="6"></label><p id="accountError" role="alert"></p><button type="submit">بەردەوام بە</button><button type="button" id="accountCancel">داخستن</button></form></dialog>`;
+const panel=document.createElement('section');panel.id='accountPanel';panel.innerHTML=`<div class="account-actions"><button id="cloudGoogle" type="button" disabled>بە Google بەردەوام بە</button><div id="googleNotice" role="status"></div><button id="cloudLogin">چوونەژوورەوە بە ئیمەیڵ</button><button id="cloudRegister">دروستکردنی هەژمار بە ئیمەیڵ</button><details id="cloudMenu" hidden style="width:100%"><summary id="cloudName" style="cursor:pointer;overflow-wrap:anywhere"></summary><button id="cloudLogout" hidden>چوونەدەرەوە</button><button id="cloudPull" hidden>نوێکردنەوەی حسابات</button></details></div><small id="cloudStatus" role="status">Cloud: ئامادەکاری</small><dialog id="accountDialog"><form id="accountForm"><h3 id="accountTitle"></h3><label>ئیمەیڵ<input id="accountEmail" type="email" required autocomplete="email"></label><label>پاسوۆرد<input id="accountPassword" type="password" required minlength="6"></label><p id="accountError" role="alert"></p><button type="submit">بەردەوام بە</button><button type="button" id="accountCancel">داخستن</button></form></dialog>`;
 const mount=()=>{if(document.getElementById('gateAccount')&&!window.__karxanaAllowed)return;const slot=document.getElementById('accountSlot');if(slot&&!slot.contains(panel))slot.append(panel)};mount();new MutationObserver(mount).observe(document.body,{childList:true,subtree:true});
 const el=id=>panel.querySelector('#'+id);let registering=false;
+const googleButton=el('cloudGoogle'),googleNotice=el('googleNotice');
+let googleInvite='';
+function googleError(e){
+ switch(e.code){
+  case 'auth/popup-closed-by-user':case 'auth/cancelled-popup-request':return 'پەنجەرەی Google داخرا. دەتوانیت دووبارە هەوڵ بدەیتەوە.';
+  case 'auth/popup-blocked':case 'auth/operation-not-supported-in-this-environment':case 'auth/web-storage-unsupported':return 'لینکەکە لە Safari یان Chrome بکەرەوە و ڕێگە بە پەنجەرەی Google بدە، یان بە ئیمەیڵ بچۆ ژوورەوە.';
+  case 'auth/account-exists-with-different-credential':return 'ئەم ئیمەیڵە هەژماری هەیە. بە ئیمەیڵ و پاسوۆردی پێشووت بچۆ ژوورەوە.';
+  case 'auth/unauthorized-domain':case 'auth/operation-not-allowed':return 'چوونەژوورەوە بە Google لەم پەڕەیە بەردەست نییە. بە ئیمەیڵ بچۆ ژوورەوە.';
+  default:return authMessage(e);
+ }
+}
+googleButton.onclick=async()=>{
+ if(googleButton.disabled||!auth||auth.currentUser?.emailVerified)return;
+ const previous=auth.currentUser;
+ const provider=new GoogleAuthProvider();
+ provider.setCustomParameters(previous?.email?{login_hint:previous.email}:{prompt:'select_account'});
+ googleButton.disabled=true;
+ googleNotice.textContent='چاوەڕێی Google…';
+ const original=location.href;
+ const clean=location.origin+location.pathname+location.search;
+ googleInvite=inviteCode(location.hash);
+ try{
+  // Keep private fragments out of the OAuth return URL.
+  if(location.hash)history.replaceState(history.state,'',clean);
+  const {user:signed}=await signInWithPopup(auth,provider);
+  googleNotice.textContent='';
+  // Firebase can keep the same UID when an existing email user signs in with Google.
+  if(previous?.uid===signed.uid&&auth.currentUser?.uid===signed.uid){
+   user=auth.currentUser;
+   await billingUI(user);
+  }
+ }catch(e){googleNotice.textContent=googleError(e)}
+ finally{
+  if(location.href===clean&&original!==clean)history.replaceState(history.state,'',original);
+  googleInvite='';googleButton.disabled=false;
+ }
+};
 function showAccount(create){registering=create;el('accountTitle').textContent=create?'دروستکردنی حساب':'چوونەژوورەوە';el('accountPassword').autocomplete=create?'new-password':'current-password';el('accountError').textContent='';el('accountForm').reset();el('accountDialog').showModal()}
 el('cloudRegister').onclick=()=>showAccount(true);el('cloudLogin').onclick=()=>showAccount(false);el('accountCancel').onclick=()=>el('accountDialog').close();
 el('accountForm').onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type=submit]');submit.disabled=true;try{await authReady;await (registering?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,el('accountEmail').value.trim(),el('accountPassword').value);el('accountDialog').close()}catch(e){el('accountError').textContent=authMessage(e)}finally{el('accountPassword').value='';submit.disabled=false}};
 el('cloudLogout').onclick=async()=>{if(!auth||busy)return;await push();ready=false;await signOut(auth)};el('cloudPull').onclick=pull;
-try{const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);authReady=setPersistence(auth,browserLocalPersistence);authReady.then(()=>onAuthStateChanged(auth,u=>{user=u;ready=false;rev=null;base='';for(const id of ['cloudRegister','cloudLogin'])el(id).hidden=!!u;for(const id of ['cloudLogout','cloudPull'])el(id).hidden=!u;el("cloudMenu").hidden=!u;el("cloudMenu").open=false;el("cloudName").textContent=u?(u.displayName||u.email?.split("@")[0]||"بەکارهێنەر"):"";el("cloudStatus").hidden=!!u;if(!u)status('Cloud: چوونەژوورەوە بکە')})).catch(e=>status('Firebase: '+(e.code||e.message)));}catch(e){status('Firebase: '+e.message)}
+try{const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);authReady=setPersistence(auth,browserLocalPersistence);authReady.then(()=>onAuthStateChanged(auth,u=>{user=u;googleButton.hidden=!!u?.emailVerified;googleButton.disabled=false;googleNotice.textContent='';ready=false;rev=null;base='';for(const id of ['cloudRegister','cloudLogin'])el(id).hidden=!!u;for(const id of ['cloudLogout','cloudPull'])el(id).hidden=!u;el("cloudMenu").hidden=!u;el("cloudMenu").open=false;el("cloudName").textContent=u?(u.displayName||u.email?.split("@")[0]||"بەکارهێنەر"):"";el("cloudStatus").hidden=!!u;if(!u)status('Cloud: چوونەژوورەوە بکە')})).catch(e=>status('Firebase: '+(e.code||e.message)));}catch(e){status('Firebase: '+e.message)}
 window.addEventListener('karxana-save',()=>{clearTimeout(timer);timer=setTimeout(push,700)});
 
 // Supply a fresh Firebase ID token to the authenticated receipt API.
 window.KarkhanaCloud = Object.freeze({ async getIdToken(){ await authReady; await auth.authStateReady(); if(!allowed)throw Error('مۆڵەت چالاک نییە'); if(!auth.currentUser) throw new Error('تکایە سەرەتا بچۆ ژوورەوە'); return auth.currentUser.getIdToken(); } });
 
-const gate=document.createElement('div');gate.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#161616;color:white;overflow:auto;padding:24px;direction:rtl';gate.innerHTML='<h2>کارخانە | KARKHANA PRO</h2><p id="gateStatus">پشکنینی مۆڵەت…</p><section id="trialWelcome" style="max-width:520px;margin:24px auto;padding:20px;border:1px solid #58977b;border-radius:14px;background:#202b27;text-align:center"><h2 style="color:#a5e5c7;margin:0 0 12px">🎁 ٢٤ کاتژمێر بە خۆڕایی</h2><p style="line-height:1.9;color:#fff">بە ئیمەیلەکەت تۆمار بکە و ئیمەیلەکەت پشتڕاست بکەرەوە. کارخانە بۆ یەک ڕۆژ بە خۆڕایی تاقی بکەرەوە. دوای تەواوبوونی تریال، پلانی مانگانە، ساڵانە یان هەمیشەیی هەڵبژێرە.</p><p style="color:#c4d5cc">تەنها یەک جار بۆ هەر ئەکاونت — بەبێ پارەدانی پێشوەختە</p></section><div id="gateAccount"></div>';document.body.append(gate);const publicPromo=document.getElementById('publicPromo');if(publicPromo)gate.insertBefore(publicPromo,gate.querySelector('#trialWelcome'));
+const gate=document.createElement('div');gate.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#161616;color:white;overflow:auto;padding:24px;direction:rtl';gate.innerHTML='<h2>کارخانە | KARKHANA PRO</h2><p id="gateStatus">پشکنینی مۆڵەت…</p><section id="trialWelcome" style="max-width:520px;margin:24px auto;padding:20px;border:1px solid #58977b;border-radius:14px;background:#202b27;text-align:center"><h2 style="color:#a5e5c7;margin:0 0 12px">🎁 ٢٤ کاتژمێر بە خۆڕایی</h2><p style="line-height:1.9;color:#fff">بە Google یان بە ئیمەیڵ و پاسوۆرد تۆمار بکە. کارخانە بۆ یەک ڕۆژ بە خۆڕایی تاقی بکەرەوە. دوای تەواوبوونی تریال، پلانی مانگانە، ساڵانە یان هەمیشەیی هەڵبژێرە.</p><p style="color:#c4d5cc">تەنها یەک جار بۆ هەر ئەکاونت — بەبێ پارەدانی پێشوەختە</p></section><div id="gateAccount"></div>';document.body.append(gate);const publicPromo=document.getElementById('publicPromo');if(publicPromo)gate.insertBefore(publicPromo,gate.querySelector('#trialWelcome'));
 let allowed=false,expiry=0;
 function access(ok,message){const was=allowed;allowed=ok;window.__karxanaAllowed=ok;gate.hidden=ok;gate.style.display=ok?'none':'block';gate.querySelector('#gateStatus').textContent=message;if(!ok){gate.querySelector('#gateAccount').append(panel);ready=false}else{mount();if(!was)pull()}}
-gate.querySelector('#gateAccount').append(panel); 
-const billingStyle=document.createElement('style');billingStyle.textContent='#gateAccount{max-width:520px;margin:24px auto} #accountPanel label{color:#eee!important;display:block;margin:10px 0} #accountPanel input,#accountPanel select{background:#252525!important;color:#fff!important;border:1px solid #777!important;padding:12px;border-radius:8px;width:100%;box-sizing:border-box;color-scheme:dark} #accountPanel button{background:#245e49!important;color:#fff!important;border:1px solid #58977b!important;padding:10px 16px;border-radius:8px;margin:4px}';document.head.append(billingStyle);
+gate.insertBefore(gate.querySelector('#gateAccount'),publicPromo||gate.querySelector('#trialWelcome'));gate.querySelector('#gateAccount').append(panel); 
+const billingStyle=document.createElement('style');billingStyle.textContent='#accountPanel #cloudGoogle{background:#fff!important;color:#202124!important;border:1px solid #747775!important;border-radius:24px!important;font-weight:600;min-height:46px} #googleNotice:empty{display:none} #googleNotice{font-size:14px;line-height:1.65} #gateAccount{max-width:520px;margin:24px auto} #accountPanel label{color:#eee!important;display:block;margin:10px 0} #accountPanel input,#accountPanel select{background:#252525!important;color:#fff!important;border:1px solid #777!important;padding:12px;border-radius:8px;width:100%;box-sizing:border-box;color-scheme:dark} #accountPanel button{background:#245e49!important;color:#fff!important;border:1px solid #58977b!important;padding:10px 16px;border-radius:8px;margin:4px}';document.head.append(billingStyle);
 const billing=document.createElement('details');billing.style.cssText='padding:12px;border:1px solid #888;border-radius:12px;margin:8px 0';panel.append(billing);
 let stopBilling=()=>{};
 const prices={monthly:20,yearly:150,lifetime:400};
@@ -94,6 +131,8 @@ function verificationUI(u,body,turn){
 }
 async function billingUI(u){
  stopVerification();
+ googleButton.hidden=!!u?.emailVerified;
+ googleButton.textContent=u&&!u.emailVerified?'بە هەمان ئیمەیڵ لە Google بچۆ ژوورەوە':'بە Google بەردەوام بە';
  joinForm.querySelector('button').hidden=!!u&&!u.emailVerified;
  const turn=++epoch;
  teamWorkspaceStop();
@@ -103,13 +142,13 @@ async function billingUI(u){
  stopBilling();stopBilling=()=>{};
  access(false,'پشکنینی هەژمار…');
  billing.hidden=true;
- const incoming=inviteCode(location.hash);
+ const incoming=inviteCode(location.hash)||googleInvite;
  if(incoming){
   joinForm.elements.code.value='KH-'+incoming;joinForm.querySelector('label').hidden=true;
   inviteBox.open=true;skipJoin.hidden=false;el('cloudPull').hidden=true;
   gate.querySelector('#trialWelcome').hidden=true;if(publicPromo)publicPromo.hidden=true;
   access(false,'بانگهێشتی سەرپەرشتیار');
-  inviteStatus.textContent=u?.emailVerified?'بە '+u.email+' پەیوەست دەبیت.':'بە هەژماری خۆت بچۆ ژوورەوە و ئیمەیڵەکەت پشتڕاست بکەرەوە.';
+  inviteStatus.textContent=u?.emailVerified?'بە '+u.email+' پەیوەست دەبیت.':'بە Google یان ئیمەیڵی خۆت بچۆ ژوورەوە.';
   if(!u||u.emailVerified)return;
  }
  if(u?.emailVerified){
@@ -245,7 +284,7 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  inviteBox.querySelector('form').onsubmit=async e=>{
   e.preventDefault();
   const f=e.currentTarget,u=auth.currentUser,btn=f.querySelector('button');
-  if(!u){inviteStatus.textContent='بە هەژماری خۆت بچۆ ژوورەوە، پاشان پەیوەستبوون دابگرە';showAccount(false);return}
+  if(!u){inviteStatus.textContent='سەرەتا بە Google یان بە ئیمەیڵ بچۆ ژوورەوە، پاشان پەیوەستبوون دابگرە';googleButton.focus();return}
   if(!u.emailVerified){inviteStatus.textContent='ئیمەیڵەکەت پشتڕاست بکەرەوە و پەڕەکە نوێ بکەرەوە';return}
   const code=inviteCode(f.elements.code.value);
   if(!/^[A-F0-9]{32}$/.test(code)){inviteStatus.textContent='کۆدی KH- بنووسە';return}
