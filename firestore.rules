@@ -136,8 +136,8 @@ match /teamLinks/{uid} {
      exists(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)) &&
      get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.enabled == true &&
      get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.allProjects == true);
-   allow create: if (isTeamOwner(owner) && active(owner)) || (enabledMember(owner) && get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.allProjects == true);
-   allow update: if (isTeamOwner(owner) && active(owner)) || teamMember(owner,project);
+   allow create: if (isTeamOwner(owner) && active(owner)) || (enabledMember(owner) && get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.allProjects == true && request.resource.data.keys().hasOnly(['name','rate','reportCur','sheets','created','t']));
+   allow update: if (isTeamOwner(owner) && active(owner)) || (teamMember(owner,project) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','rate','reportCur','sheets']));
    allow delete: if isTeamOwner(owner) && active(owner);
  }
 
