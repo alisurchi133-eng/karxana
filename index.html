@@ -492,14 +492,14 @@ function vWorkers(p,o){const groups=new Map();for(const w of o.w){const k=weekSt
 return `<div class="bar"><button class="btn pri" data-act="addW">+ حسابی حەفتانە</button></div><p class="muted">شەممە تا پێنجشەممە — هەینی بە ئیختیاری</p>${[...groups].sort((a,b)=>b[0].localeCompare(a[0])).map(([k,rows])=>{const t={usd:0,iqd:0};rows.forEach(w=>t[w.cur==='usd'?'usd':'iqd']+=workerTotal(w));return `<h3>حەفتەی ${esc(k)}</h3><button class="btn pri" data-act="postWeek" data-v="${esc(k)}">${postedWeek(p.id,k)?'دەستکاری حسابی حەفتە':'تەواوکردنی حسابی حەفتە'}</button><div class="scroll"><table class="led"><thead><tr>${['بەروار','ڕۆژ','ناو / گرووپ','ژمارە','کرێی تاک','نان','هاتوچۆ','دڕێل','کۆمپرەسەر','زیادە','کۆ'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.sort((a,b)=>a.date.localeCompare(b.date)).map(w=>`<tr data-act="editW" data-id="${esc(w.id)}"><td>${esc(w.date)}</td><td>${esc(wday(w.date))}</td><td>${esc(w.name)}</td>${[workerCount(w),w.wage,w.food,w.tr,w.drill,w.compressor,w.extra].map(v=>`<td class="n">${fmt(num(v))}</td>`).join('')}<td class="n">${fmt(workerTotal(w))} ${w.cur==='usd'?'$':'IQD'}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="10">کۆی حەفتە</td><td>${money(t.usd,t.iqd)}</td></tr></tfoot></table></div>`}).join('')||'<div class="empty">هێشتا هیچ ڕۆژێک تۆمار نەکراوە.</div>'}`}
 
 /* ---------- Weekly attendance AI (not a financial posting) ---------- */
-const att={start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',messages:[],warnings:[],busy:false,loaded:false,message:''};
+const att={start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',messages:[],warnings:[],authorEdits:{},authorSaving:false,busy:false,loaded:false,message:''};
 const attDate=(start,n)=>{const d=new Date(start+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const attValidDate=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(new Date(d+'T12:00:00Z').getTime())&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
 const attNames=v=>[...new Set((Array.isArray(v)?v:String(v||'').split(/[،,\n;؛]+/)).map(x=>String(x).trim()).filter(Boolean))];
 const attTool=v=>v===true||v==='yes'?'yes':v===false||v==='no'?'no':'unknown';
 const attToolText=v=>v==='yes'?'بەڵێ':v==='no'?'نەخێر':'نادیار';
 const attBlank=(pid,date)=>({pid,date,names:[],count:'',work:'',drill:'unknown',compressor:'unknown',cutter:'unknown',note:''});
-function attReset(){for(const f of att.files)URL.revokeObjectURL(f.url);Object.assign(att,{start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',messages:[],warnings:[],busy:false,loaded:false,message:''})}
+function attReset(){for(const f of att.files)URL.revokeObjectURL(f.url);Object.assign(att,{start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',messages:[],warnings:[],authorEdits:{},authorSaving:false,busy:false,loaded:false,message:''})}
 function attLoad(){
  if(!attValidDate(att.start)||weekStart(att.start)!==att.start){att.message='بەرواری شەممە هەڵبژێرە';return}
  att.rows=[];att.messages=[];att.warnings=[];att.loaded=true;
@@ -542,19 +542,35 @@ function attMessageList(){
  if(!att.messages.length)return '';
  return '<details open class="att-source"><summary>نامە خوێندراوەکان ('+att.messages.length+')</summary><p class="muted">ژمارەی نامەکە بەکاربهێنە بۆ دیاریکردنی نووسەر؛ نموونە: نامەی ٥ مام ئەحمەد نووسیویەتی.</p>'+att.messages.map(m=>'<div style="border-top:1px solid var(--line);padding:9px 0"><strong>نامەی '+m.number+' · '+esc(proj(m.projectId)?.name||'پرۆژەی نادیار')+' · '+esc(m.date||'بەرواری نادیار')+'</strong><div>'+esc(m.text)+'</div><small class="muted">نووسەر: '+esc(m.author||'نادیار')+'</small></div>').join('')+'</details>';
 }
+const attAuthorName=v=>String(v||'').trim().slice(0,100);
+function attAuthorValue(p){return Object.hasOwn(att.authorEdits,p.id)?att.authorEdits[p.id]:attAuthorName(p.attendanceAuthor)}
+function attAuthorSettings(){
+ const sorted=[...projects].sort((a,b)=>attSiteRank(a.name)-attSiteRank(b.name));
+ return '<details open class="att-source"><summary><strong>نووسەری جێگیری نامەکانی پرۆژەکان</strong></summary><p class="muted">ناوی نووسەر یەکجار بنووسە و پاشەکەوتی بکە. ئەگەر ڕۆژێک نووسەر گۆڕا، لە ڕوونکردنەوەی AI بنووسە.</p><div class="att-grid">'+sorted.map(p=>'<label class="att-wide">'+esc(p.name)+' — نووسەر<input data-att-author="'+esc(p.id)+'" maxlength="100" placeholder="ناوی نووسەر" value="'+esc(attAuthorValue(p))+'"'+(att.authorSaving||att.busy?' disabled':'')+'></label>').join('')+'</div><div class="bar"><button class="btn pri" data-act="attSaveAuthors"'+(att.authorSaving||att.busy?' disabled':'')+'>پاشەکەوتکردنی نووسەرەکان</button></div></details>';
+}
+async function attSaveAuthors(){
+ if(att.authorSaving||att.busy)return false;
+ const entries=Object.entries(att.authorEdits),changes=[];
+ for(const [id,raw] of entries){const p=proj(id);if(!p)continue;const name=attAuthorName(raw);if(name!==attAuthorName(p.attendanceAuthor))changes.push(['projects',id,{...strip(p),attendanceAuthor:name}])}
+ if(!changes.length){att.authorEdits={};toast('نووسەرەکان پاشەکەوت کراون');return true}
+ const session=liveStore,account=projectAccount;
+ att.authorSaving=true;render();try{const ok=await commitLocal(changes);if(liveStore!==session||projectAccount!==account)return false;if(ok){att.authorEdits={};toast('نووسەرەکان پاشەکەوت و هاوکات کران')}return ok}finally{if(liveStore===session&&projectAccount===account){att.authorSaving=false;if(st.view==='attendance')render()}}
+}
 function vAttendance(){
  if(!att.loaded)attLoad();
  const tool=(key,i,value)=>'<select data-att-i="'+i+'" data-att-k="'+key+'">'+['unknown','yes','no'].map(v=>attOption(v,attToolText(v),value)).join('')+'</select>';
  const rows=att.rows.map((r,i)=>'<div class="att-row"><div class="bar"><strong>تۆماری '+(i+1)+'</strong><button class="btn danger" data-act="attRemove" data-v="'+i+'">لابردن</button></div><div class="att-grid"><label>پرۆژە<select data-att-i="'+i+'" data-att-k="pid">'+attProjectOptions(r.pid)+'</select></label><label>بەروار<input type="date" data-att-i="'+i+'" data-att-k="date" value="'+esc(r.date)+'"></label><label class="att-wide">ناوی کرێکاران (بە ، جیا بکەوە)<input data-att-i="'+i+'" data-att-k="names" value="'+esc(attNames(r.names).join('، '))+'"></label><label>ژمارە<input type="number" min="0" step="1" data-att-i="'+i+'" data-att-k="count" value="'+esc(r.count)+'"></label><label>جۆری کار<input data-att-i="'+i+'" data-att-k="work" value="'+esc(r.work)+'" placeholder="خاوێنکردنەوە…"></label><label>درێل / شکان'+tool('drill',i,r.drill)+'</label><label>کۆمپرسەر'+tool('compressor',i,r.compressor)+'</label><label>کۆسەرە / بڕینی شیش'+tool('cutter',i,r.cutter)+'</label><label>تێبینی<input data-att-i="'+i+'" data-att-k="note" value="'+esc(r.note)+'"></label></div></div>').join('');
- return '<section class="dash att"><button class="back" data-act="nav" data-v="home">→ کارخانە</button><h1>خشتەی کرێکاری هەفتانە</h1><p class="muted">تەنها PDF — هیچ زانیارییەک ناچێتە ناو شیت و حسابات.</p><div class="att-grid"><label>دەستپێکی حەفتە (شەممە)<input id="attStart" type="date" value="'+esc(att.start)+'"></label><label>کۆتایی حەفتە<select id="attEnd">'+attOption('thu','پێنجشەممە',att.end)+attOption('fri','هەینی',att.end)+'</select></label></div><details class="att-source"><summary>پرۆژەکان ('+att.selected.size+')</summary><div class="att-projects">'+projects.map(p=>'<label><input type="checkbox" data-att-project="'+esc(p.id)+'"'+(att.selected.has(p.id)?' checked':'')+'> '+esc(p.name)+'</label>').join('')+'</div></details><div class="att-source"><h3>وێنە و ڕوونکردنەوە بۆ AI</h3><label class="btn" style="display:inline-flex;align-items:center">+ وێنە زیاد بکە<input id="attFiles" type="file" accept="image/*" multiple hidden></label><div class="att-previews">'+att.files.map((f,i)=>'<div><img alt="وێنە '+(i+1)+'" src="'+esc(f.url)+'"><button class="btn" data-act="attFileRemove" data-v="'+i+'">×</button></div>').join('')+'</div><label>ڕوونکردنەوە بە کوردی<textarea id="attDescription" rows="4" placeholder="نموونە: نامەی ٥ مام ئەحمەد نووسیویەتی؛ نامەکانی ئازادی هەڤال؛ ئیتالی جگە لە دووشەممە حازم.">'+esc(att.description)+'</textarea></label><p class="muted">دەتوانیت بە ژمارەی نامە، بەروار، پرۆژە یان بەشێک لە دەقی نامەکە نووسەرەکە دیاری بکەیت.</p><button class="btn pri" data-act="attAI"'+(att.busy?' disabled':'')+'>'+(att.busy?'AI دەیخوێنێتەوە…':'ئامادەکردن / دەستکاری بە AI')+'</button><p id="attMessage" role="status" class="muted">'+esc(att.message)+'</p></div>'+att.warnings.map(w=>'<p class="muted">⚠ '+esc(w)+'</p>').join('')+'<div class="acts"><button class="btn pri" data-act="attPDF"'+(att.busy?' disabled':'')+'>داگرتن و پاشەکەوتکردنی PDF</button><button class="btn" data-act="attNew"'+(att.busy?' disabled':'')+'>خشتەی نوێ</button></div>'+attMessageList()+'<details class="att-source"><summary>پشکنین و دەستکاری خشتە ('+att.rows.length+')</summary><div class="bar"><button class="btn" data-act="attAdd">+ ڕۆژ زیاد بکە</button></div>'+rows+'<div id="attSummary">'+attReportHTML()+'</div></details></section>';
+ return '<section class="dash att"><button class="back" data-act="nav" data-v="home">→ کارخانە</button><h1>خشتەی کرێکاری هەفتانە</h1><p class="muted">تەنها PDF — هیچ زانیارییەک ناچێتە ناو شیت و حسابات.</p><div class="att-grid"><label>دەستپێکی حەفتە (شەممە)<input id="attStart" type="date" value="'+esc(att.start)+'"></label><label>کۆتایی حەفتە<select id="attEnd">'+attOption('thu','پێنجشەممە',att.end)+attOption('fri','هەینی',att.end)+'</select></label></div><details class="att-source"><summary>پرۆژەکان ('+att.selected.size+')</summary><div class="att-projects">'+projects.map(p=>'<label><input type="checkbox" data-att-project="'+esc(p.id)+'"'+(att.selected.has(p.id)?' checked':'')+'> '+esc(p.name)+'</label>').join('')+'</div></details>'+attAuthorSettings()+'<div class="att-source"><h3>وێنە و ڕوونکردنەوە بۆ AI</h3><label class="btn" style="display:inline-flex;align-items:center">+ وێنە زیاد بکە<input id="attFiles" type="file" accept="image/*" multiple hidden></label><div class="att-previews">'+att.files.map((f,i)=>'<div><img alt="وێنە '+(i+1)+'" src="'+esc(f.url)+'"><button class="btn" data-act="attFileRemove" data-v="'+i+'">×</button></div>').join('')+'</div><label>ڕوونکردنەوە بە کوردی<textarea id="attDescription" rows="4" placeholder="نموونە: نامەی ٥ مام ئەحمەد نووسیویەتی؛ نامەکانی ئازادی هەڤال؛ ئیتالی جگە لە دووشەممە حازم.">'+esc(att.description)+'</textarea></label><p class="muted">دەتوانیت بە ژمارەی نامە، بەروار، پرۆژە یان بەشێک لە دەقی نامەکە نووسەرەکە دیاری بکەیت.</p><button class="btn pri" data-act="attAI"'+(att.busy?' disabled':'')+'>'+(att.busy?'AI دەیخوێنێتەوە…':'ئامادەکردن / دەستکاری بە AI')+'</button><p id="attMessage" role="status" class="muted">'+esc(att.message)+'</p></div>'+att.warnings.map(w=>'<p class="muted">⚠ '+esc(w)+'</p>').join('')+'<div class="acts"><button class="btn pri" data-act="attPDF"'+(att.busy?' disabled':'')+'>داگرتن و پاشەکەوتکردنی PDF</button><button class="btn" data-act="attNew"'+(att.busy?' disabled':'')+'>خشتەی نوێ</button></div>'+attMessageList()+'<details class="att-source"><summary>پشکنین و دەستکاری خشتە ('+att.rows.length+')</summary><div class="bar"><button class="btn" data-act="attAdd">+ ڕۆژ زیاد بکە</button></div>'+rows+'<div id="attSummary">'+attReportHTML()+'</div></details></section>';
 }
 function attRefresh(){const e=document.getElementById('attSummary');if(e)e.innerHTML=attReportHTML()}
 function attSetMessage(s){att.message=s;const e=document.getElementById('attMessage');if(e)e.textContent=s}
 async function attReadAI(){
- if(att.busy)return;
+ if(att.busy||att.authorSaving)return;
  if(!att.files.length&&!att.description.trim()){attSetMessage('وێنە یان ڕوونکردنەوە زیاد بکە');return}
  if(!attValidDate(att.start)||weekStart(att.start)!==att.start){attSetMessage('بەرواری شەممە هەڵبژێرە');return}
+ if(Object.keys(att.authorEdits).length&&!(await attSaveAuthors()))return;
  const scope=projects.filter(p=>att.selected.has(p.id)).map(p=>({id:p.id,name:p.name}));
+ const defaultAuthors=Object.fromEntries(projects.filter(p=>att.selected.has(p.id)&&attAuthorName(p.attendanceAuthor)).map(p=>[p.id,attAuthorName(p.attendanceAuthor)]));
  if(!scope.length){attSetMessage('پرۆژە هەڵبژێرە');return}
  const session=liveStore,account=projectAccount,requestStart=att.start,requestEnd=att.end;const draftSignature=()=>JSON.stringify([att.rows,att.description,[...att.selected],att.files.map(f=>f.url)]);const signature=draftSignature();
  att.busy=true;att.message='AI وێنە و ڕوونکردنەوەکان دەخوێنێتەوە…';render();
@@ -563,7 +579,7 @@ async function attReadAI(){
   if(images.reduce((n,x)=>n+x.length,0)>9000000)throw Error('قەبارەی وێنەکان زۆرە؛ ژمارەکەیان کەم بکە');
   const token=await window.KarkhanaCloud.getIdToken(),ctx=window.KarkhanaCloud.getTeamContext();
   const headers={'Content-Type':'application/json',Authorization:'Bearer '+token};if(ctx?.delegated){headers['X-Team-Owner']=ctx.owner;headers['X-Team-Project']=scope[0].id}
-  const res=await fetch('https://karxana-api.alisurchi133.workers.dev/api/attendance',{method:'POST',headers,body:JSON.stringify({images,description:att.description.slice(0,12000),weekStart:requestStart,weekEnd:attDate(requestStart,requestEnd==='fri'?6:5),projects:scope,draft:att.rows,messageMap:att.messages})});
+  const res=await fetch('https://karxana-api.alisurchi133.workers.dev/api/attendance',{method:'POST',headers,body:JSON.stringify({images,description:att.description.slice(0,12000),weekStart:requestStart,weekEnd:attDate(requestStart,requestEnd==='fri'?6:5),projects:scope,draft:att.rows,messageMap:att.messages,defaultAuthors})});
   if(!res.ok)throw Error(res.status===404?'AI ـی خشتەکان هێشتا لە سێرڤەر چالاک نەکراوە':'AI HTTP '+res.status);
   const result=await res.json();if(!Array.isArray(result.rows)||result.rows.length>300)throw Error('وەڵامی AI نادروستە');
   if(liveStore!==session||projectAccount!==account||att.start!==requestStart||att.end!==requestEnd)return;if(draftSignature()!==signature){att.message='خشتە گۆڕاوە؛ دووبارە AI بەکاربهێنە.';return}
@@ -664,7 +680,7 @@ function render(){const v=st.view;document.querySelectorAll('nav [data-act=nav]'
   if(v==='wa'){const t=document.getElementById('wa');if(t)t.value=waText;const file=document.getElementById('waTxt');if(file)file.onchange=async()=>{const x=file.files[0];if(!x)return;if(x.size>1000000){toast('فایل زۆر گەورەیە',1);return}waText=await x.text();waItems=[];render()}}
   hydrate(app)}
 
-document.addEventListener('input',e=>{const t=e.target;if(st.view!=='attendance')return;if(t.id==='attDescription'){att.description=t.value;return}if(t.dataset.attI!==undefined){const r=att.rows[Number(t.dataset.attI)];if(!r)return;const k=t.dataset.attK;r[k]=k==='names'?attNames(t.value):t.value;if(k==='pid'&&t.value)att.selected.add(t.value);attRefresh()}});
+document.addEventListener('input',e=>{const t=e.target;if(st.view!=='attendance')return;if(t.id==='attDescription'){att.description=t.value;return}if(t.dataset.attAuthor!==undefined){att.authorEdits[t.dataset.attAuthor]=t.value;return}if(t.dataset.attI!==undefined){const r=att.rows[Number(t.dataset.attI)];if(!r)return;const k=t.dataset.attK;r[k]=k==='names'?attNames(t.value):t.value;if(k==='pid'&&t.value)att.selected.add(t.value);attRefresh()}});
 document.addEventListener('change',e=>{const t=e.target;if(st.view!=='attendance')return;if(t.id==='attStart'){if(attValidDate(t.value)&&weekStart(t.value)===t.value){if(att.rows.length&&!confirm('حەفتە بگۆڕدرێت؟ خشتەی ئێستا دەگۆڕێت.')){t.value=att.start;return}att.start=t.value;attLoad();render()}else{t.value=att.start;toast('بەرواری شەممە هەڵبژێرە',1)}}else if(t.id==='attEnd'){att.end=t.value;attRefresh()}else if(t.dataset.attProject!==undefined){if(t.checked)att.selected.add(t.dataset.attProject);else if(att.rows.some(r=>r.pid===t.dataset.attProject)){t.checked=true;toast('سەرەتا تۆمارەکانی ئەم پرۆژەیە لاببە',1)}else att.selected.delete(t.dataset.attProject);attRefresh()}else if(t.id==='attFiles'){const files=[...t.files].filter(f=>f.type.startsWith('image/')).slice(0,8-att.files.length);for(const f of files)att.files.push({file:f,url:URL.createObjectURL(f)});render()}});
 /* ---------- modals ---------- */
 function openModal(h){modal.innerHTML=`<div class="box" role="dialog" aria-modal="true">${h}</div>`;modal.hidden=false;const f=modal.querySelector('input:not([type=file]),select,textarea');if(f&&matchMedia('(min-width:700px)').matches)f.focus()}
@@ -877,6 +893,7 @@ document.addEventListener('click',async e=>{
     case'attAdd':att.rows.push(attBlank([...att.selected][0]||'',att.start));render();break;
     case'attRemove':att.rows.splice(Number(v),1);render();break;
     case'attFileRemove':{const f=att.files.splice(Number(v),1)[0];if(f){URL.revokeObjectURL(f.url);att.messages=[]}render()}break;
+    case'attSaveAuthors':await attSaveAuthors();break;
     case'attAI':await attReadAI();break;
     case'attPDF':await attPdf();break;
     case'syncOldImages':await syncOldImages();break;
@@ -943,7 +960,7 @@ async function boot(){const pill=document.getElementById('sync');
 boot();
 }
 </script>
-<script type="module" src="./cloud.js?v=attendance-example"></script>
+<script type="module" src="./cloud.js?v=attendance-authors"></script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});</script>
 </body>
 </html>
