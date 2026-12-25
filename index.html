@@ -560,8 +560,9 @@ async function attReadAI(){
  try{
   const images=[];for(const f of att.files)images.push(await b2d(await shrink(f.file,1600,.8)));
   if(images.reduce((n,x)=>n+x.length,0)>9000000)throw Error('قەبارەی وێنەکان زۆرە؛ ژمارەکەیان کەم بکە');
-  const token=await window.KarkhanaCloud.getIdToken();
-  const res=await fetch('https://karxana-api.alisurchi133.workers.dev/api/attendance',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:JSON.stringify({images,description:att.description.slice(0,12000),weekStart:requestStart,weekEnd:attDate(requestStart,requestEnd==='fri'?6:5),projects:scope,draft:att.rows})});
+  const token=await window.KarkhanaCloud.getIdToken(),ctx=window.KarkhanaCloud.getTeamContext();
+  const headers={'Content-Type':'application/json',Authorization:'Bearer '+token};if(ctx?.delegated){headers['X-Team-Owner']=ctx.owner;headers['X-Team-Project']=scope[0].id}
+  const res=await fetch('https://karxana-api.alisurchi133.workers.dev/api/attendance',{method:'POST',headers,body:JSON.stringify({images,description:att.description.slice(0,12000),weekStart:requestStart,weekEnd:attDate(requestStart,requestEnd==='fri'?6:5),projects:scope,draft:att.rows})});
   if(!res.ok)throw Error(res.status===404?'AI ـی خشتەکان هێشتا لە سێرڤەر چالاک نەکراوە':'AI HTTP '+res.status);
   const result=await res.json();if(!Array.isArray(result.rows)||result.rows.length>300)throw Error('وەڵامی AI نادروستە');
   if(liveStore!==session||projectAccount!==account||att.start!==requestStart||att.end!==requestEnd)return;if(draftSignature()!==signature){att.message='خشتە گۆڕاوە؛ دووبارە AI بەکاربهێنە.';return}
@@ -936,7 +937,7 @@ async function boot(){const pill=document.getElementById('sync');
 boot();
 }
 </script>
-<script type="module" src="./cloud.js?v=shared-images-3"></script>
+<script type="module" src="./cloud.js?v=attendance-1"></script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});</script>
 </body>
 </html>
