@@ -477,6 +477,25 @@ async function startLiveWorkspace(u,owner,turn,scope=null){
  teamWorkspaceStop();teamWorkspaceStop=stop;
  const update=(c,map)=>{cache.set(c,map);if(started&&valid())window.KarkhanaLocal.liveData(c,Object.fromEntries(Object.entries(map).filter(([,v])=>visibleRecord(v))))};
  const adapter={
+  // Migration is owner-only, atomic and create-if-absent. Existing image documents (including tombstones) win.
+  async putMissingImage(pid,id,data){
+   if(delegated||!valid()||!started||failed||!cache.get('projects')?.[pid])throw Error('Image recovery not allowed');
+   if(typeof data!=='string'||data.length>800000||!/^data:image\/(jpeg|png|webp);base64,/.test(data))throw Error('Invalid image');
+   const c='projects/'+pid+'/img',ref=livePath(owner,c,id);
+   const result=await runTransaction(db,async tx=>{
+    const snap=await tx.get(ref);
+    if(!valid()||failed)throw Error('Account changed');
+    if(snap.exists())return snap.data();
+    const value={data};tx.set(ref,value);return value;
+   });
+   if(!valid()||failed)throw Error('Account changed');
+   if(result&&!result._removed&&typeof result.data==='string'){
+    const rows=cache.get(c)||{};
+    if(!Object.hasOwn(rows,id))update(c,{...rows,[id]:result});
+    return result.data;
+   }
+   return '';
+  },
   async get(c,id){if(!valid()||failed)throw Error('Connection closed');const v=cache.get(c)?.[id];if(v)return visibleRecord(v)?v:null;const d=await getDocFromServer(livePath(owner,c,id));return visibleRecord(d.data())?d.data():null},
   async write(changes){
    if(!valid()||!started||failed)throw Error('Cloud not ready');
@@ -510,6 +529,7 @@ async function startLiveWorkspace(u,owner,turn,scope=null){
  // Read all initial collections from the server before removing the login gate.
  async function loadProject(pid){
   for(const [key,kind] of Object.entries(liveKinds)){
+   if(key==='img')continue; // Images stream after the ledger is visible.
    const c='projects/'+pid+'/'+key,ref=collection(db,'teams',owner,'projects',pid,kind);
    const snap=await getDocsFromServer(ref);
    if(!valid())throw Error('Account changed');
@@ -550,6 +570,7 @@ async function startLiveWorkspace(u,owner,turn,scope=null){
   liveRefresh=()=>billingUI(u);
   allowed=true;window.__karxanaAllowed=true;gate.hidden=true;gate.style.display='none';mount();el('cloudStatus').hidden=true;
   gate.querySelector('#trialWelcome').hidden=true;if(publicPromo)publicPromo.hidden=true;
+  if(!delegated)window.KarkhanaLocal.syncImages();
   if(delegated){billing.hidden=true;team.hidden=true;inviteBox.hidden=true;teamSwitch.hidden=false;teamSwitch.textContent='پرۆژەکانی خۆم';teamSwitch.onclick=()=>showMine(u,turn,teamSwitch);teamSwitch.disabled=false;placeSwitch()}
   return true;
  }catch(e){if(valid()){stop();access(false,teamError(e));el('cloudPull').hidden=false}return false}
