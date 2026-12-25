@@ -492,17 +492,17 @@ function vWorkers(p,o){const groups=new Map();for(const w of o.w){const k=weekSt
 return `<div class="bar"><button class="btn pri" data-act="addW">+ حسابی حەفتانە</button></div><p class="muted">شەممە تا پێنجشەممە — هەینی بە ئیختیاری</p>${[...groups].sort((a,b)=>b[0].localeCompare(a[0])).map(([k,rows])=>{const t={usd:0,iqd:0};rows.forEach(w=>t[w.cur==='usd'?'usd':'iqd']+=workerTotal(w));return `<h3>حەفتەی ${esc(k)}</h3><button class="btn pri" data-act="postWeek" data-v="${esc(k)}">${postedWeek(p.id,k)?'دەستکاری حسابی حەفتە':'تەواوکردنی حسابی حەفتە'}</button><div class="scroll"><table class="led"><thead><tr>${['بەروار','ڕۆژ','ناو / گرووپ','ژمارە','کرێی تاک','نان','هاتوچۆ','دڕێل','کۆمپرەسەر','زیادە','کۆ'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.sort((a,b)=>a.date.localeCompare(b.date)).map(w=>`<tr data-act="editW" data-id="${esc(w.id)}"><td>${esc(w.date)}</td><td>${esc(wday(w.date))}</td><td>${esc(w.name)}</td>${[workerCount(w),w.wage,w.food,w.tr,w.drill,w.compressor,w.extra].map(v=>`<td class="n">${fmt(num(v))}</td>`).join('')}<td class="n">${fmt(workerTotal(w))} ${w.cur==='usd'?'$':'IQD'}</td></tr>`).join('')}</tbody><tfoot><tr><td colspan="10">کۆی حەفتە</td><td>${money(t.usd,t.iqd)}</td></tr></tfoot></table></div>`}).join('')||'<div class="empty">هێشتا هیچ ڕۆژێک تۆمار نەکراوە.</div>'}`}
 
 /* ---------- Weekly attendance AI (not a financial posting) ---------- */
-const att={start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',warnings:[],busy:false,loaded:false,message:''};
+const att={start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',messages:[],warnings:[],busy:false,loaded:false,message:''};
 const attDate=(start,n)=>{const d=new Date(start+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
 const attValidDate=d=>typeof d==='string'&&/^\d{4}-\d\d-\d\d$/.test(d)&&Number.isFinite(new Date(d+'T12:00:00Z').getTime())&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
 const attNames=v=>[...new Set((Array.isArray(v)?v:String(v||'').split(/[،,\n;؛]+/)).map(x=>String(x).trim()).filter(Boolean))];
 const attTool=v=>v===true||v==='yes'?'yes':v===false||v==='no'?'no':'unknown';
 const attToolText=v=>v==='yes'?'بەڵێ':v==='no'?'نەخێر':'نادیار';
 const attBlank=(pid,date)=>({pid,date,names:[],count:'',work:'',drill:'unknown',compressor:'unknown',cutter:'unknown',note:''});
-function attReset(){for(const f of att.files)URL.revokeObjectURL(f.url);Object.assign(att,{start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',warnings:[],busy:false,loaded:false,message:''})}
+function attReset(){for(const f of att.files)URL.revokeObjectURL(f.url);Object.assign(att,{start:weekStart(today()),end:'thu',selected:new Set(),rows:[],files:[],description:'',messages:[],warnings:[],busy:false,loaded:false,message:''})}
 function attLoad(){
  if(!attValidDate(att.start)||weekStart(att.start)!==att.start){att.message='بەرواری شەممە هەڵبژێرە';return}
- att.rows=[];att.warnings=[];att.selected=new Set();att.loaded=true;
+ att.rows=[];att.messages=[];att.warnings=[];att.selected=new Set();att.loaded=true;
  for(const p of projects){
   att.selected.add(p.id);
   for(const r of Object.values(mem['projects/'+p.id+'/w']||{}))if(r.attendanceOnly===true&&r.date>=att.start&&r.date<=attDate(att.start,6)){
@@ -541,11 +541,15 @@ function attReportHTML(){
  const totals=projects.filter(p=>att.selected.has(p.id)).map(p=>{const x=attSummary(att.rows.filter(r=>r.pid===p.id));return '<tr><td>'+esc(p.name)+'</td><td>'+x.total+'</td><td>'+x.drill+'</td><td>'+x.compressor+'</td><td>'+x.cutter+'</td></tr>'}).join('');
  return '<div class="two"><div class="balance"><small>کۆی ڕۆژی کاری کرێکاران</small><b>'+s.total+'</b></div><div class="balance"><small>کرێکاری ناودار</small><b>'+s.names.length+'</b></div></div><div class="scroll"><table class="led"><thead><tr><th>پرۆژە</th><th>کۆی ڕۆژ</th><th>درێل</th><th>کۆمپرسەر</th><th>کۆسەرە</th></tr></thead><tbody>'+totals+'</tbody></table></div><h3>کۆی ڕۆژی هەر کرێکارێک</h3><div class="scroll"><table class="led"><thead><tr><th>ناو</th><th>پرۆژەکان</th><th>کۆی شوێن-ڕۆژ</th><th>ڕۆژی جیاواز</th></tr></thead><tbody>'+s.names.map(w=>'<tr><td>'+esc(w.name)+'</td><td>'+esc([...w.projects].map(([pid,n])=>(proj(pid)?.name||pid)+': '+n).join('، '))+'</td><td>'+[...w.projects.values()].reduce((a,b)=>a+b,0)+'</td><td>'+w.days.size+'</td></tr>').join('')+'</tbody></table></div>'+(s.unknown?'<p class="muted">ڕۆژی کاری بێ ناو: '+s.unknown+' — ناوەکان دیاری بکە.</p>':'');
 }
+function attMessageList(){
+ if(!att.messages.length)return '';
+ return '<details open class="att-source"><summary>نامە خوێندراوەکان ('+att.messages.length+')</summary><p class="muted">ژمارەی نامەکە بەکاربهێنە بۆ دیاریکردنی نووسەر؛ نموونە: نامەی ٥ مام ئەحمەد نووسیویەتی.</p>'+att.messages.map(m=>'<div style="border-top:1px solid var(--line);padding:9px 0"><strong>نامەی '+m.number+' · '+esc(proj(m.projectId)?.name||'پرۆژەی نادیار')+' · '+esc(m.date||'بەرواری نادیار')+'</strong><div>'+esc(m.text)+'</div><small class="muted">نووسەر: '+esc(m.author||'نادیار')+'</small></div>').join('')+'</details>';
+}
 function vAttendance(){
  if(!att.loaded)attLoad();
  const tool=(key,i,value)=>'<select data-att-i="'+i+'" data-att-k="'+key+'">'+['unknown','yes','no'].map(v=>attOption(v,attToolText(v),value)).join('')+'</select>';
  const rows=att.rows.map((r,i)=>'<div class="att-row"><div class="bar"><strong>تۆماری '+(i+1)+'</strong><button class="btn danger" data-act="attRemove" data-v="'+i+'">لابردن</button></div><div class="att-grid"><label>پرۆژە<select data-att-i="'+i+'" data-att-k="pid">'+attProjectOptions(r.pid)+'</select></label><label>بەروار<input type="date" data-att-i="'+i+'" data-att-k="date" value="'+esc(r.date)+'"></label><label class="att-wide">ناوی کرێکاران (بە ، جیا بکەوە)<input data-att-i="'+i+'" data-att-k="names" value="'+esc(attNames(r.names).join('، '))+'"></label><label>ژمارە<input type="number" min="0" step="1" data-att-i="'+i+'" data-att-k="count" value="'+esc(r.count)+'"></label><label>جۆری کار<input data-att-i="'+i+'" data-att-k="work" value="'+esc(r.work)+'" placeholder="خاوێنکردنەوە…"></label><label>درێل / شکان'+tool('drill',i,r.drill)+'</label><label>کۆمپرسەر'+tool('compressor',i,r.compressor)+'</label><label>کۆسەرە / بڕینی شیش'+tool('cutter',i,r.cutter)+'</label><label>تێبینی<input data-att-i="'+i+'" data-att-k="note" value="'+esc(r.note)+'"></label></div></div>').join('');
- return '<section class="dash att"><button class="back" data-act="nav" data-v="home">→ کارخانە</button><h1>خشتەی کرێکاری هەفتانە</h1><div class="att-grid"><label>دەستپێکی حەفتە (شەممە)<input id="attStart" type="date" value="'+esc(att.start)+'"></label><label>کۆتایی حەفتە<select id="attEnd">'+attOption('thu','پێنجشەممە',att.end)+attOption('fri','هەینی',att.end)+'</select></label></div><div class="bar"><button class="btn" data-act="attLoad">بارکردنی حەفتە</button></div><h3>پرۆژەکان</h3><div class="att-projects">'+projects.map(p=>'<label><input type="checkbox" data-att-project="'+esc(p.id)+'"'+(att.selected.has(p.id)?' checked':'')+'> '+esc(p.name)+'</label>').join('')+'</div><div class="att-source"><h3>وێنە و ڕوونکردنەوە بۆ AI</h3><label class="btn" style="display:inline-flex;align-items:center">+ وێنە زیاد بکە<input id="attFiles" type="file" accept="image/*" multiple hidden></label><div class="att-previews">'+att.files.map((f,i)=>'<div><img alt="وێنە '+(i+1)+'" src="'+esc(f.url)+'"><button class="btn" data-act="attFileRemove" data-v="'+i+'">×</button></div>').join('')+'</div><label>ڕوونکردنەوە بە کوردی<textarea id="attDescription" rows="4" placeholder="نموونە: سێشەممە ئیتالی تەنها حازم بوو؛ دووشەممە مام ئەحمەد، شکان بە درێل.">'+esc(att.description)+'</textarea></label><button class="btn pri" data-act="attAI"'+(att.busy?' disabled':'')+'>'+(att.busy?'AI دەیخوێنێتەوە…':'ئامادەکردن / دەستکاری بە AI')+'</button><p id="attMessage" role="status" class="muted">'+esc(att.message)+'</p></div><div class="bar"><h3>پشکنینی خشتە</h3><button class="btn" data-act="attAdd">+ ڕۆژ زیاد بکە</button></div>'+att.warnings.map(w=>'<p class="muted">⚠ '+esc(w)+'</p>').join('')+rows+'<div id="attSummary">'+attReportHTML()+'</div><div class="acts"><button class="btn pri" data-act="attSave">پاشەکەوتکردن</button><button class="btn" data-act="attPDF">PDF</button><button class="btn" data-act="attExcel">Excel</button></div></section>';
+ return '<section class="dash att"><button class="back" data-act="nav" data-v="home">→ کارخانە</button><h1>خشتەی کرێکاری هەفتانە</h1><div class="att-grid"><label>دەستپێکی حەفتە (شەممە)<input id="attStart" type="date" value="'+esc(att.start)+'"></label><label>کۆتایی حەفتە<select id="attEnd">'+attOption('thu','پێنجشەممە',att.end)+attOption('fri','هەینی',att.end)+'</select></label></div><div class="bar"><button class="btn" data-act="attLoad">بارکردنی حەفتە</button></div><h3>پرۆژەکان</h3><div class="att-projects">'+projects.map(p=>'<label><input type="checkbox" data-att-project="'+esc(p.id)+'"'+(att.selected.has(p.id)?' checked':'')+'> '+esc(p.name)+'</label>').join('')+'</div><div class="att-source"><h3>وێنە و ڕوونکردنەوە بۆ AI</h3><label class="btn" style="display:inline-flex;align-items:center">+ وێنە زیاد بکە<input id="attFiles" type="file" accept="image/*" multiple hidden></label><div class="att-previews">'+att.files.map((f,i)=>'<div><img alt="وێنە '+(i+1)+'" src="'+esc(f.url)+'"><button class="btn" data-act="attFileRemove" data-v="'+i+'">×</button></div>').join('')+'</div><label>ڕوونکردنەوە بە کوردی<textarea id="attDescription" rows="4" placeholder="نموونە: نامەی ٥ مام ئەحمەد نووسیویەتی؛ نامەکانی ئازادی هەڤال؛ ئیتالی جگە لە دووشەممە حازم.">'+esc(att.description)+'</textarea></label><p class="muted">دەتوانیت بە ژمارەی نامە، بەروار، پرۆژە یان بەشێک لە دەقی نامەکە نووسەرەکە دیاری بکەیت.</p><button class="btn pri" data-act="attAI"'+(att.busy?' disabled':'')+'>'+(att.busy?'AI دەیخوێنێتەوە…':'ئامادەکردن / دەستکاری بە AI')+'</button><p id="attMessage" role="status" class="muted">'+esc(att.message)+'</p></div>'+attMessageList()+'<div class="bar"><h3>پشکنینی خشتە</h3><button class="btn" data-act="attAdd">+ ڕۆژ زیاد بکە</button></div>'+att.warnings.map(w=>'<p class="muted">⚠ '+esc(w)+'</p>').join('')+rows+'<div id="attSummary">'+attReportHTML()+'</div><div class="acts"><button class="btn pri" data-act="attSave">پاشەکەوتکردن</button><button class="btn" data-act="attPDF">PDF</button><button class="btn" data-act="attExcel">Excel</button></div></section>';
 }
 function attRefresh(){const e=document.getElementById('attSummary');if(e)e.innerHTML=attReportHTML()}
 function attSetMessage(s){att.message=s;const e=document.getElementById('attMessage');if(e)e.textContent=s}
@@ -562,7 +566,7 @@ async function attReadAI(){
   if(images.reduce((n,x)=>n+x.length,0)>9000000)throw Error('قەبارەی وێنەکان زۆرە؛ ژمارەکەیان کەم بکە');
   const token=await window.KarkhanaCloud.getIdToken(),ctx=window.KarkhanaCloud.getTeamContext();
   const headers={'Content-Type':'application/json',Authorization:'Bearer '+token};if(ctx?.delegated){headers['X-Team-Owner']=ctx.owner;headers['X-Team-Project']=scope[0].id}
-  const res=await fetch('https://karxana-api.alisurchi133.workers.dev/api/attendance',{method:'POST',headers,body:JSON.stringify({images,description:att.description.slice(0,12000),weekStart:requestStart,weekEnd:attDate(requestStart,requestEnd==='fri'?6:5),projects:scope,draft:att.rows})});
+  const res=await fetch('https://karxana-api.alisurchi133.workers.dev/api/attendance',{method:'POST',headers,body:JSON.stringify({images,description:att.description.slice(0,12000),weekStart:requestStart,weekEnd:attDate(requestStart,requestEnd==='fri'?6:5),projects:scope,draft:att.rows,messageMap:att.messages})});
   if(!res.ok)throw Error(res.status===404?'AI ـی خشتەکان هێشتا لە سێرڤەر چالاک نەکراوە':'AI HTTP '+res.status);
   const result=await res.json();if(!Array.isArray(result.rows)||result.rows.length>300)throw Error('وەڵامی AI نادروستە');
   if(liveStore!==session||projectAccount!==account||att.start!==requestStart||att.end!==requestEnd)return;if(draftSignature()!==signature){att.message='خشتە گۆڕاوە؛ دووبارە AI بەکاربهێنە.';return}
@@ -574,6 +578,7 @@ async function attReadAI(){
    const count=r.count===null||r.count===undefined||r.count===''?'':Number(r.count);
    return {...attBlank(pid,date),names,count:Number.isInteger(count)&&count>=0?count:'',work:String(r.work||'').slice(0,500),drill:attTool(r.drill),compressor:attTool(r.compressor),cutter:attTool(r.cutter),note:String(r.note||'').slice(0,500)}
   });
+  if(Array.isArray(result.messages)){const seen=new Set();att.messages=result.messages.filter(m=>Number.isInteger(m.number)&&m.number>0&&!seen.has(m.number)&&seen.add(m.number)).slice(0,160).map(m=>({number:m.number,image:m.image,text:String(m.text||'').slice(0,500),author:String(m.author||'').slice(0,150),date:attValidDate(m.date)?m.date:'',projectId:allowed.has(m.projectId)?m.projectId:''})).sort((a,b)=>a.number-b.number)}
   att.warnings=Array.isArray(result.warnings)?result.warnings.map(x=>String(x).slice(0,500)).slice(0,40):[];
   att.message='خشتە ئامادەیە؛ پێش پاشەکەوتکردن بەروار و ناو و ژمارەکان بپشکنە.';
  }catch(e){if(liveStore===session&&projectAccount===account)att.message=e.message||'AI بەردەست نییە؛ دەتوانیت بە دەست زیاد بکەیت.'}
@@ -587,9 +592,10 @@ async function attSave(){
  const session=liveStore;const changes=att.rows.map(r=>['projects/'+r.pid+'/w','attendance_'+r.date,{attendanceOnly:true,date:r.date,names:attNames(r.names),name:attNames(r.names).join('، '),count:Number(r.count),work:r.work,drill:0,compressor:0,cutter:0,attDrill:r.drill,attCompressor:r.compressor,attCutter:r.cutter,note:r.note,cur:'iqd',wage:0,t:Date.now()}]);
  if(await commitLocal(changes)&&liveStore===session){attSetMessage('خشتەکە هاوبەش پاشەکەوت کرا');toast('خشتەکە پاشەکەوت کرا')}
 }
+function attSiteRank(name){const n=String(name||'').toLowerCase();return /nice|نایس|نايس/.test(n)?0:/azadi|ئازادی|ئازادي|ازادی/.test(n)?1:/italy|itali|ئیتالی|ئيتالي|ئیتالي/.test(n)?2:3}
 function attExportData(){
  const errors=attIssues();if(errors.length){toast(errors[0],1);return null}
- const selected=projects.filter(p=>att.selected.has(p.id));if(!selected.length){toast('پرۆژە هەڵبژێرە',1);return null}
+ const selected=projects.filter(p=>att.selected.has(p.id)).sort((a,b)=>attSiteRank(a.name)-attSiteRank(b.name));if(!selected.length){toast('پرۆژە هەڵبژێرە',1);return null}
  const list=selected.map(p=>({p,rows:Array.from({length:att.end==='fri'?7:6},(_,i)=>{const date=attDate(att.start,i);return att.rows.find(r=>r.pid===p.id&&r.date===date)||{...attBlank(p.id,date),missing:true}})}));
  return {list,summary:attSummary(att.rows)};
 }
@@ -601,26 +607,45 @@ async function attExcel(){
  await job('Excel…',async()=>{await lib(XL);const wb=XLSX.utils.book_new();wb.Workbook={Views:[{RTL:true}]};for(const {p,rows} of d.list){const t=attSummary(rows);const sheet=XLSX.utils.aoa_to_sheet([['خشتەی هەفتانە',p.name,att.start,attDate(att.start,att.end==='fri'?6:5)],attHeaders,...rows.map(attCells),['کۆی گشتی','','',t.total,'',t.drill,t.compressor,t.cutter]]);sheet['!cols']=[14,16,35,12,32,14,16,14,35].map(wch=>({wch}));const safe=p.name.replace(/[\\/?*\[\]:]/g,' ').slice(0,24)||'Project';XLSX.utils.book_append_sheet(wb,sheet,safe+' '+(wb.SheetNames.length+1))}const s=d.summary;XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['ناو','پرۆژەکان','کۆی شوێن-ڕۆژ','ڕۆژی جیاواز'],...s.names.map(attSummaryCells),['کۆی گشتی','',s.total],['بێ ناو','',s.unknown]]),'کۆی گشتی');await save('Weekly_Attendance_'+att.start+'.xlsx',new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))})
 }
 function attWrap(ctx,value,width){const words=String(value??'').split(/\s+/),lines=[];let line='';for(const word of words){const next=line?line+' '+word:word;if(ctx.measureText(next).width>width&&line){lines.push(line);line=word}else line=next;while(ctx.measureText(line).width>width&&line.length>1){let i=line.length-1;while(i>1&&ctx.measureText(line.slice(0,i)).width>width)i--;lines.push(line.slice(0,i));line=line.slice(i)}}lines.push(line);return lines}
-function attDraw(pg,heads,widths,rows){
- const x=pg.x,total=widths.reduce((a,b)=>a+b),ws=widths.map(w=>w/total*(PW-2*M));let y=pg.y;
+function attPdfPage(title,span){
+ const c=document.createElement('canvas');c.width=PW;c.height=PH;const x=c.getContext('2d');
+ x.fillStyle='#fff';x.fillRect(0,0,PW,PH);x.fillStyle='#087566';x.fillRect(M,55,PW-2*M,7);
+ x.font='700 26px '+F;x.direction='rtl';x.textAlign='right';x.fillText('خشتەی کارکردنی هەفتانە',PW-M,115);
+ x.font='400 25px '+F;x.direction='ltr';x.textAlign='left';x.fillText(span,M,115);
+ x.direction='rtl';x.textAlign='right';x.fillStyle='#15384c';x.font='800 44px '+F;x.fillText(fit(x,title,PW-2*M),PW-M,210);return {c,x,y:265}
+}
+function attDraw(pg,heads,widths,rows,opts={}){
+ const x=pg.x,ws=widths.map(w=>w/widths.reduce((a,b)=>a+b,0)*(PW-2*M));let y=pg.y;
+ const fs=opts.fs||24,lh=fs+9;
  for(const [index,row] of [heads,...rows].entries()){
-  x.font=(index===0?'700':'400')+' 22px '+F;
-  const lines=row.map((v,i)=>attWrap(x,v,ws[i]-16)),h=Math.max(54,...lines.map(v=>v.length*30+20));
-  if(y+h>PH-84)return {overflow:index===0?0:index-1,y};
-  x.fillStyle=index===0?'#176b50':index%2?'#f2f7f4':'#fff';x.fillRect(M,y,PW-2*M,h);
-  let r=PW-M;for(let i=0;i<row.length;i++){x.strokeStyle='#b8cfc5';x.strokeRect(r-ws[i],y,ws[i],h);x.fillStyle=index===0?'#fff':'#101418';x.direction='rtl';x.textAlign='right';lines[i].forEach((l,k)=>x.fillText(l,r-8,y+34+k*30));r-=ws[i]}
+  const last=opts.total&&index===rows.length,head=index===0;
+  x.font=(head||last?'700':'400')+' '+fs+'px '+F;
+  const lines=row.map((v,i)=>attWrap(x,v,ws[i]-18)),h=Math.max(opts.minH||65,...lines.map(v=>v.length*lh+16));
+  if(y+h>PH-105)return {overflow:head?0:index-1,y};
+  x.fillStyle=head?'#15384c':last?'#d0ebe5':index%2?'#eff4f6':'#fff';x.fillRect(M,y,PW-2*M,h);
+  let r=PW-M;for(let i=0;i<row.length;i++){x.strokeStyle='#b8cbd2';x.strokeRect(r-ws[i],y,ws[i],h);x.fillStyle=head?'#fff':last?'#087566':'#15384c';x.direction='rtl';x.textAlign='center';lines[i].forEach((l,k)=>x.fillText(l,r-ws[i]/2,y+(h-lines[i].length*lh)/2+fs+k*lh));r-=ws[i]}
   y+=h;
  }
- pg.y=y+25;return {overflow:null,y};
+ pg.y=y+26;return {overflow:null,y};
+}
+function attPdfCells(r){
+ const tools=[['drill','درێل'],['compressor','کۆمپرسەر'],['cutter','کۆسەرە']].filter(([key])=>r[key]==='yes').map(([,label])=>label).join('، ');
+ return [wday(r.date),r.date.slice(8,10)+'/'+r.date.slice(5,7),r.missing?'تۆمار نییە':attNames(r.names).join('، ')||'نادیار',r.count,r.missing?'—':[r.work,r.note].filter(Boolean).join(' — '),tools||'—'];
 }
 async function attPdf(){
  const d=attExportData();if(!d)return;
  await job('PDF…',async()=>{await lib(PDFJ);await fontsReady();const canvases=[];let pg=null;const span=att.start+' — '+attDate(att.start,att.end==='fri'?6:5);
- function make(title){pg=page(title,span);canvases.push(pg.c)}
- function append(title,heads,widths,rows){let pending=rows.slice();do{const v=attDraw(pg,heads,widths,pending);if(v.overflow===null)return;if(v.overflow===0&&pg.y===250)throw Error('ڕیزەکە زۆر درێژە');pending=pending.slice(v.overflow);make(title+' — بەردەوام')}while(pending.length)}
- for(const {p,rows} of d.list){make(p.name+' — خشتەی هەفتانە');const t=attSummary(rows);append(p.name,attHeaders,[1.1,1.4,2.8,.8,2.5,1.0,1.1,1.0,1.8],[...rows.map(attCells),['کۆی گشتی','','',t.total,'',t.drill,t.compressor,t.cutter,'']])}
- const s=d.summary;if(pg.y>PH-400)make('کۆی گشتی');pg.x.font='700 30px '+F;pg.x.fillStyle='#176b50';pg.x.direction='rtl';pg.x.textAlign='right';pg.x.fillText('کۆی ڕۆژی هەموو پرۆژەکان',PW-M,pg.y+35);pg.y+=60;
- append('کۆی گشتی',['ناو','پرۆژەکان','کۆی شوێن-ڕۆژ','ڕۆژی جیاواز'],[2,4,1.5,1.5],[...s.names.map(attSummaryCells),['کۆی گشتی','',s.total,''],['بێ ناو','',s.unknown,'']]);
+ function make(title){pg=attPdfPage(title,span);canvases.push(pg.c)}
+ function append(title,heads,widths,rows,opts){let pending=rows.slice();do{const y=pg.y,v=attDraw(pg,heads,widths,pending,opts);if(v.overflow===null)return;if(v.overflow===0&&y===265)throw Error('ڕیزەکە زۆر درێژە');pending=pending.slice(v.overflow);make(title+' — بەردەوام')}while(pending.length)}
+ const heads=['ڕۆژ','بەروار','ناوی کرێکار','ژمارە','جۆری کار','ئامێر'];
+ for(const {p,rows} of d.list){make('پرۆژەی '+p.name);const t=attSummary(rows);append(p.name,heads,[1.3,1,1.6,.8,3.5,1.3],[...rows.map(attPdfCells),['کۆی گشتی','','',t.total,'ڕۆژی کاری تۆمارکراو','']],{total:true,fs:24,minH:76})}
+ const s=d.summary,ids=d.list.map(({p})=>p.id);
+ const columns=['ناوی کرێکار',...d.list.map(({p})=>p.name),'کۆی ڕۆژ'],widths=[2,...ids.map(()=>1.1),1.3],body=s.names.map(w=>[w.name,...ids.map(id=>w.projects.get(id)||'—'),[...w.projects.values()].reduce((a,b)=>a+b,0)]);
+ if(s.unknown)body.push(['بێ ناو',...ids.map(id=>attSummary(att.rows.filter(r=>r.pid===id)).unknown||'—'),s.unknown]);
+ body.push(['کۆی گشتی',...ids.map(id=>attSummary(att.rows.filter(r=>r.pid===id)).total),s.total]);
+ if(pg.y>PH-330)make('کۆی ڕۆژی هەموو پرۆژەکان');pg.x.font='700 31px '+F;pg.x.fillStyle='#087566';pg.x.direction='rtl';pg.x.textAlign='right';pg.x.fillText('کۆی ڕۆژی کار لە هەموو پرۆژەکان',PW-M,pg.y+30);pg.y+=60;
+ append('کۆی گشتی',columns,widths,body,{total:true,fs:23,minH:58});
+ if(pg.y<PH-160){pg.x.fillStyle='#15384c';pg.x.font='400 20px '+F;pg.x.textAlign='right';pg.x.fillText('— واتە تۆمار یان بەڵگەی بەکارهێنانی ئامێر نییە.',PW-M,pg.y+20)}
  await save('Weekly_Attendance_'+att.start+'.pdf',await buildPdf(canvases.map(c=>()=>c),'خشتەی کرێکاری هەفتانە'))})
 }
 
@@ -868,7 +893,7 @@ document.addEventListener('click',async e=>{
     case'attLoad':if(!att.rows.length||confirm('خشتەی ئێستا بە خشتەی پاشەکەوتکراو بگۆڕدرێت؟')){attLoad();render()}break;
     case'attAdd':att.rows.push(attBlank([...att.selected][0]||'',att.start));render();break;
     case'attRemove':att.rows.splice(Number(v),1);render();break;
-    case'attFileRemove':{const f=att.files.splice(Number(v),1)[0];if(f)URL.revokeObjectURL(f.url);render()}break;
+    case'attFileRemove':{const f=att.files.splice(Number(v),1)[0];if(f){URL.revokeObjectURL(f.url);att.messages=[]}render()}break;
     case'attAI':await attReadAI();break;
     case'attSave':await attSave();break;
     case'attPDF':await attPdf();break;
@@ -937,7 +962,7 @@ async function boot(){const pill=document.getElementById('sync');
 boot();
 }
 </script>
-<script type="module" src="./cloud.js?v=attendance-1"></script>
+<script type="module" src="./cloud.js?v=attendance-2"></script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});</script>
 </body>
 </html>
