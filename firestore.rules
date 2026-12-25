@@ -126,6 +126,9 @@ match /teamLinks/{uid} {
    && getAfter(/databases/$(database)/documents/teamInvites/$(request.resource.data.code)).data.owner == request.resource.data.owner;
 }
 
+ match /teams/{owner}/settings/{setting} {
+   allow read, write: if isTeamOwner(owner) && active(owner);
+ }
  // Project snapshots are separate from private account backups.
  match /teams/{owner}/projects/{project} {
    allow get: if isTeamOwner(owner) || teamMember(owner,project);
@@ -133,15 +136,16 @@ match /teamLinks/{uid} {
      exists(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)) &&
      get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.enabled == true &&
      get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.allProjects == true);
-   allow create,update: if isTeamOwner(owner) && active(owner);
+   allow create: if (isTeamOwner(owner) && active(owner)) || (enabledMember(owner) && get(/databases/$(database)/documents/teams/$(owner)/members/$(request.auth.token.email)).data.allProjects == true);
+   allow update: if (isTeamOwner(owner) && active(owner)) || teamMember(owner,project);
    allow delete: if isTeamOwner(owner) && active(owner);
  }
 
  // Shared project contents: delegated CRUD, never delegated project deletion.
  match /teams/{owner}/projects/{project}/{kind}/{item} {
-   allow read: if kind in ['sheets','receipts','labor'] &&
+   allow read: if kind in ['sheets','receipts','labor','advances','extras','images'] &&
      (isTeamOwner(owner) || teamMember(owner,project));
-   allow create,update,delete: if kind in ['sheets','receipts','labor'] &&
+   allow create,update,delete: if kind in ['sheets','receipts','labor','advances','extras','images'] &&
      existsAfter(/databases/$(database)/documents/teams/$(owner)/projects/$(project)) &&
      ((isTeamOwner(owner) && active(owner)) || teamMember(owner,project));
  }
@@ -163,4 +167,5 @@ match /teamLinks/{uid} {
  match /{document=**} { allow read, write: if false; }
  }
 }
+
 
