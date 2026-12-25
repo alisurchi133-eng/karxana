@@ -528,14 +528,15 @@ function attSummary(rows){
   for(const k of workers){if(!names.has(k))names.set(k,{name:k,projects:new Map(),days:new Set()});const w=names.get(k);w.projects.set(r.pid,(w.projects.get(r.pid)||0)+1);w.days.add(r.date)}
   drill+=r.drill==='yes';compressor+=r.compressor==='yes';cutter+=r.cutter==='yes';
  }
- return {total,unknown,drill,compressor,cutter,names:[...names.values()].sort((a,b)=>a.name.localeCompare(b.name,'ku'))};
+ const distinct=[...names.values()].reduce((sum,w)=>sum+w.days.size,0);
+ return {total,distinct,uniqueTotal:distinct+unknown,overlap:total-distinct-unknown,unknown,drill,compressor,cutter,names:[...names.values()].sort((a,b)=>a.name.localeCompare(b.name,'ku'))};
 }
 const attOption=(v,label,selected)=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(label)+'</option>';
 function attProjectOptions(pid){return attOption('','پرۆژە هەڵبژێرە',pid)+projects.map(p=>attOption(p.id,p.name,pid)).join('')}
 function attReportHTML(){
  const s=attSummary(att.rows);
  const totals=projects.filter(p=>att.selected.has(p.id)).map(p=>{const x=attSummary(att.rows.filter(r=>r.pid===p.id));return '<tr><td>'+esc(p.name)+'</td><td>'+x.total+'</td><td>'+x.drill+'</td><td>'+x.compressor+'</td><td>'+x.cutter+'</td></tr>'}).join('');
- return '<div class="two"><div class="balance"><small>کۆی ڕۆژی کاری کرێکاران</small><b>'+s.total+'</b></div><div class="balance"><small>کرێکاری ناودار</small><b>'+s.names.length+'</b></div></div><div class="scroll"><table class="led"><thead><tr><th>پرۆژە</th><th>کۆی ڕۆژ</th><th>درێل</th><th>کۆمپرسەر</th><th>کۆسەرە</th></tr></thead><tbody>'+totals+'</tbody></table></div><h3>کۆی ڕۆژی هەر کرێکارێک</h3><div class="scroll"><table class="led"><thead><tr><th>ناو</th><th>پرۆژەکان</th><th>کۆی شوێن-ڕۆژ</th><th>ڕۆژی جیاواز</th></tr></thead><tbody>'+s.names.map(w=>'<tr><td>'+esc(w.name)+'</td><td>'+esc([...w.projects].map(([pid,n])=>(proj(pid)?.name||pid)+': '+n).join('، '))+'</td><td>'+[...w.projects.values()].reduce((a,b)=>a+b,0)+'</td><td>'+w.days.size+'</td></tr>').join('')+'</tbody></table></div>'+(s.unknown?'<p class="muted">ڕۆژی کاری بێ ناو: '+s.unknown+' — ناوەکان دیاری بکە.</p>':'');
+ return '<div class="two"><div class="balance"><small>کۆی ڕۆژی کاری کرێکاران</small><b>'+s.uniqueTotal+'</b></div><div class="balance"><small>کرێکاری ناودار</small><b>'+s.names.length+'</b></div></div><div class="scroll"><table class="led"><thead><tr><th>پرۆژە</th><th>کۆی ڕۆژ</th><th>درێل</th><th>کۆمپرسەر</th><th>کۆسەرە</th></tr></thead><tbody>'+totals+'</tbody></table></div><h3>کۆی ڕۆژی هەر کرێکارێک</h3><div class="scroll"><table class="led"><thead><tr><th>ناو</th><th>پرۆژەکان</th><th>کۆی شوێن-ڕۆژ</th><th>ڕۆژی جیاواز</th></tr></thead><tbody>'+s.names.map(w=>'<tr><td>'+esc(w.name)+'</td><td>'+esc([...w.projects].map(([pid,n])=>(proj(pid)?.name||pid)+': '+n).join('، '))+'</td><td>'+[...w.projects.values()].reduce((a,b)=>a+b,0)+'</td><td>'+w.days.size+'</td></tr>').join('')+'</tbody></table></div>'+(s.overlap?'<p class="muted">کۆی تۆماری پرۆژەکان: '+s.total+'؛ کۆی ڕۆژی جیاواز: '+s.uniqueTotal+'. هەمان کرێکار لە هەمان ڕۆژ دووجار ناژمێردرێت.</p>':'')+(s.unknown?'<p class="muted">کۆی گشتی کاتییە؛ ڕۆژی کاری بێ ناو: '+s.unknown+' — ناوەکان دیاری بکە.</p>':'');
 }
 function attMessageList(){
  if(!att.messages.length)return '';
@@ -616,18 +617,18 @@ function attPdfCells(r){
 }
 async function attPdf(){
  const d=attExportData();if(!d)return;
- await job('PDF…',async()=>{await lib(PDFJ);await fontsReady();const canvases=[];let pg=null;const span=att.start+' — '+attDate(att.start,att.end==='fri'?6:5);
+ await job('PDF…',async()=>{await lib(PDFJ);await fontsReady();const canvases=[];let pg=null;const end=attDate(att.start,att.end==='fri'?6:5),span=att.start.slice(0,7)===end.slice(0,7)?att.start.slice(8)+' - '+end.slice(8)+' / '+end.slice(5,7)+' / '+end.slice(0,4):att.start+' - '+end;
  function make(title){pg=attPdfPage(title,span);canvases.push(pg.c)}
  function append(title,heads,widths,rows,opts){let pending=rows.slice();do{const y=pg.y,v=attDraw(pg,heads,widths,pending,opts);if(v.overflow===null)return;if(v.overflow===0&&y===265)throw Error('ڕیزەکە زۆر درێژە');pending=pending.slice(v.overflow);make(title+' — بەردەوام')}while(pending.length)}
  const heads=['ڕۆژ','بەروار','ناوی کرێکار','ژمارە','جۆری کار','ئامێر'];
  for(const {p,rows} of d.list){make('پرۆژەی '+p.name);const t=attSummary(rows);append(p.name,heads,[1.3,1,1.6,.8,3.5,1.3],[...rows.map(attPdfCells),['کۆی گشتی','','',t.total,'ڕۆژی کاری تۆمارکراو','']],{total:true,fs:24,minH:76})}
  const s=d.summary,ids=d.list.map(({p})=>p.id);
- const columns=['ناوی کرێکار',...d.list.map(({p})=>p.name),'کۆی ڕۆژ'],widths=[2,...ids.map(()=>1.1),1.3],body=s.names.map(w=>[w.name,...ids.map(id=>w.projects.get(id)||'—'),[...w.projects.values()].reduce((a,b)=>a+b,0)]);
+ const columns=['ناوی کرێکار',...d.list.map(({p})=>p.name),'کۆی ڕۆژ'],widths=[2,...ids.map(()=>1.1),1.3],body=s.names.map(w=>[w.name,...ids.map(id=>w.projects.get(id)||'—'),w.days.size]);
  if(s.unknown)body.push(['بێ ناو',...ids.map(id=>attSummary(att.rows.filter(r=>r.pid===id)).unknown||'—'),s.unknown]);
- body.push(['کۆی گشتی',...ids.map(id=>attSummary(att.rows.filter(r=>r.pid===id)).total),s.total]);
+ body.push(['کۆی گشتی',...ids.map(id=>attSummary(att.rows.filter(r=>r.pid===id)).total),s.uniqueTotal]);
  if(pg.y>PH-330)make('کۆی ڕۆژی هەموو پرۆژەکان');pg.x.font='700 31px '+F;pg.x.fillStyle='#087566';pg.x.direction='rtl';pg.x.textAlign='right';pg.x.fillText('کۆی ڕۆژی کار لە هەموو پرۆژەکان',PW-M,pg.y+30);pg.y+=60;
  append('کۆی گشتی',columns,widths,body,{total:true,fs:23,minH:58});
- if(pg.y<PH-160){pg.x.fillStyle='#15384c';pg.x.font='400 20px '+F;pg.x.textAlign='right';pg.x.fillText('— واتە تۆمار یان بەڵگەی بەکارهێنانی ئامێر نییە.',PW-M,pg.y+20)}
+ if(pg.y<PH-155){pg.x.fillStyle='#15384c';pg.x.font='400 20px '+F;pg.x.direction='rtl';pg.x.textAlign='right';const notices=['— واتە تۆمار یان بەڵگەی بەکارهێنانی ئامێر نییە.'];if(s.overlap)notices.push('کۆی تۆماری پرۆژەکان: '+s.total+'؛ کۆی ڕۆژی جیاواز: '+s.uniqueTotal+' (هەمان کرێکار لە هەمان ڕۆژ دووجار ناژمێردرێت).');if(s.unknown)notices.push('کۆی گشتی کاتییە: '+s.unknown+' ڕۆژی بێ ناو هەیە؛ دووبارەبوونەوەیان نادیارە.');for(const line of notices.flatMap(n=>attWrap(pg.x,n,PW-2*M)).slice(0,Math.floor((PH-100-pg.y)/28))){pg.x.fillText(line,PW-M,pg.y+20);pg.y+=28}}
  await save('Weekly_Attendance_'+att.start+'.pdf',await buildPdf(canvases.map(c=>()=>c),'خشتەی کرێکاری هەفتانە'))})
 }
 
@@ -942,7 +943,7 @@ async function boot(){const pill=document.getElementById('sync');
 boot();
 }
 </script>
-<script type="module" src="./cloud.js?v=attendance-pdf"></script>
+<script type="module" src="./cloud.js?v=attendance-example"></script>
 <script>if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(()=>{});</script>
 </body>
 </html>
