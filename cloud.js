@@ -5,7 +5,7 @@ let auth,db,user,authReady,rev=null,base='',busy=false,timer,ready=false;
 const status=s=>{const e=panel.querySelector("#cloudStatus");e.textContent=s;e.hidden=!!user&&!/CONFLICT|نەکرا|وەستاوە|داتای نوێ|داتا زۆرە|Firebase:/.test(s)&&!s.startsWith("Cloud: auth/")&&!s.startsWith("Cloud: permission-")};
 const data=()=>JSON.stringify(window.KarkhanaLocal.read());
 const ref=()=>doc(db,'privateBackups',user.uid);
-async function push(){if(!ready||!user||busy)return;const payload=data();if(payload===base)return;if(new TextEncoder().encode(payload).length>850000){status('داتا زۆرە؛ Backup پێویستە');return}busy=true;try{const next=await runTransaction(db,async t=>{const r=ref(),s=await t.get(r),n=s.exists()?s.data().revision:0;if(n!==rev)throw Error('CONFLICT');t.set(r,{revision:n+1,payload,updatedAt:Date.now()});return n+1});rev=next;base=payload;status('Cloud: سەیڤ کرا')}catch(e){status(e.message==='CONFLICT'?'Cloud: داتای نوێ لە ئامێرێکی تر؛ Refresh Cloud بکە':'Cloud: سەیڤ نەکرا — '+e.code);if(e.message==='CONFLICT')ready=false}finally{busy=false}}
+async function push(){if(liveOwner||!ready||!user||busy)return;const payload=data();if(payload===base)return;if(new TextEncoder().encode(payload).length>850000){status('داتا زۆرە؛ Backup پێویستە');return}busy=true;try{const next=await runTransaction(db,async t=>{const r=ref(),s=await t.get(r),n=s.exists()?s.data().revision:0;if(n!==rev)throw Error('CONFLICT');t.set(r,{revision:n+1,payload,updatedAt:Date.now()});return n+1});rev=next;base=payload;status('Cloud: سەیڤ کرا')}catch(e){status(e.message==='CONFLICT'?'Cloud: داتای نوێ لە ئامێرێکی تر؛ Refresh Cloud بکە':'Cloud: سەیڤ نەکرا — '+e.code);if(e.message==='CONFLICT')ready=false}finally{busy=false}}
 async function pull(){if(!user||busy||!allowed)return;const account=user.uid,session=epoch;ready=false;busy=true;try{const s=await getDocFromServer(ref());if(session!==epoch||user?.uid!==account||!allowed)return;const local=data();if(s.exists()){const remote=s.data().payload;if(remote!==local){if(!confirm('داتای Cloud دابەزێنرێت؟ کۆپی داتای ناوخۆیی پێش گۆڕین هەڵدەگیرێت.')){status('Cloud: وەستاوە');return}window.KarkhanaLocal.replace(JSON.parse(remote));}rev=s.data().revision;base=remote;}else{rev=0;base='';if(local!=='{}'&&!confirm('داتای ئەم ئامێرە بۆ ئەکاونتەکەت باربکرێت؟'))return;}ready=true;status('Cloud: پەیوەستە');}catch(e){status('Cloud: '+(e.code||e.message))}finally{busy=false}if(ready)push()}
 const config={apiKey:"AIzaSyAgQvkSbi3lDNGoYO8cHVJfsDEz4Ps2DZg",authDomain:"karxana.firebaseapp.com",projectId:"karxana",storageBucket:"karxana.firebasestorage.app",messagingSenderId:"944672091352",appId:"1:944672091352:web:6cdadcf82108df9ed0fbad"};
 const panel=document.createElement('section');panel.id='accountPanel';panel.innerHTML=`<div class="account-actions"><button id="cloudGoogle" type="button" disabled>بە Google بەردەوام بە</button><div id="googleNotice" role="status"></div><button id="cloudLogin">چوونەژوورەوە بە ئیمەیڵ</button><button id="cloudRegister">دروستکردنی هەژمار بە ئیمەیڵ</button><details id="cloudMenu" hidden style="width:100%"><summary id="cloudName" style="cursor:pointer;overflow-wrap:anywhere"></summary><button id="cloudLogout" hidden>چوونەدەرەوە</button><button id="cloudPull" hidden>نوێکردنەوەی حسابات</button></details></div><small id="cloudStatus" role="status">Cloud: ئامادەکاری</small><dialog id="accountDialog"><form id="accountForm"><h3 id="accountTitle"></h3><label>ئیمەیڵ<input id="accountEmail" type="email" required autocomplete="email"></label><label>پاسوۆرد<input id="accountPassword" type="password" required minlength="6"></label><p id="accountError" role="alert"></p><button type="submit">بەردەوام بە</button><button type="button" id="accountCancel">داخستن</button></form></dialog>`;
@@ -51,7 +51,7 @@ googleButton.onclick=async()=>{
 function showAccount(create){registering=create;el('accountTitle').textContent=create?'دروستکردنی حساب':'چوونەژوورەوە';el('accountPassword').autocomplete=create?'new-password':'current-password';el('accountError').textContent='';el('accountForm').reset();el('accountDialog').showModal()}
 el('cloudRegister').onclick=()=>showAccount(true);el('cloudLogin').onclick=()=>showAccount(false);el('accountCancel').onclick=()=>el('accountDialog').close();
 el('accountForm').onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type=submit]');submit.disabled=true;try{await authReady;await (registering?createUserWithEmailAndPassword:signInWithEmailAndPassword)(auth,el('accountEmail').value.trim(),el('accountPassword').value);el('accountDialog').close()}catch(e){el('accountError').textContent=authMessage(e)}finally{el('accountPassword').value='';submit.disabled=false}};
-el('cloudLogout').onclick=async()=>{if(!auth||busy)return;await push();ready=false;setView(false);await signOut(auth)};el('cloudPull').onclick=()=>loadPersonal(epoch);
+el('cloudLogout').onclick=async()=>{if(!auth||busy)return;await push();ready=false;setView(false);await signOut(auth)};el('cloudPull').onclick=()=>billingUI(auth.currentUser);
 try{const app=initializeApp(config);auth=getAuth(app);db=getFirestore(app);authReady=setPersistence(auth,browserLocalPersistence);authReady.then(()=>onAuthStateChanged(auth,u=>{user=u;googleButton.hidden=!!u?.emailVerified;googleButton.disabled=false;googleNotice.textContent='';ready=false;rev=null;base='';for(const id of ['cloudRegister','cloudLogin'])el(id).hidden=!!u;for(const id of ['cloudLogout','cloudPull'])el(id).hidden=!u;el("cloudMenu").hidden=!u;el("cloudMenu").open=false;el("cloudName").textContent=u?(u.displayName||u.email?.split("@")[0]||"بەکارهێنەر"):"";el("cloudStatus").hidden=!!u;if(!u)status('Cloud: چوونەژوورەوە بکە')})).catch(e=>status('Firebase: '+(e.code||e.message)));}catch(e){status('Firebase: '+e.message)}
 window.addEventListener('karxana-save',()=>{clearTimeout(timer);timer=setTimeout(push,700)});
 
@@ -61,23 +61,15 @@ window.KarkhanaCloud = Object.freeze({ async getIdToken(){ await authReady; awai
 const gate=document.createElement('div');gate.style.cssText='position:fixed;inset:0;z-index:2147483646;background:#161616;color:white;overflow:auto;padding:24px;direction:rtl';gate.innerHTML='<h2>کارخانە | KARKHANA PRO</h2><p id="gateStatus">پشکنینی مۆڵەت…</p><section id="trialWelcome" style="max-width:520px;margin:24px auto;padding:20px;border:1px solid #58977b;border-radius:14px;background:#202b27;text-align:center"><h2 style="color:#a5e5c7;margin:0 0 12px">🎁 ٢٤ کاتژمێر بە خۆڕایی</h2><p style="line-height:1.9;color:#fff">بە Google یان بە ئیمەیڵ و پاسوۆرد تۆمار بکە. کارخانە بۆ یەک ڕۆژ بە خۆڕایی تاقی بکەرەوە. دوای تەواوبوونی تریال، پلانی مانگانە، ساڵانە یان هەمیشەیی هەڵبژێرە.</p><p style="color:#c4d5cc">تەنها یەک جار بۆ هەر ئەکاونت — بەبێ پارەدانی پێشوەختە</p></section><div id="gateAccount"></div>';document.body.append(gate);const publicPromo=document.getElementById('publicPromo');if(publicPromo)gate.insertBefore(publicPromo,gate.querySelector('#trialWelcome'));
 let allowed=false,expiry=0;
 async function loadPersonal(turn){
- const account=user?.uid;
- const valid=()=>turn===epoch&&allowed&&account&&account===auth.currentUser?.uid;
- while(busy&&valid())await new Promise(resolve=>setTimeout(resolve,100));
- if(!valid())return;
- const mine=wantsMine();
- if(mine)status('Cloud: بارکردنی پرۆژەکان…');
- await pull();
- if(!mine||!valid()||!wantsMine())return;
- if(ready){
-  window.KarkhanaLocal.showProjects?.(user.email);
-  placeSwitch();
- }else{
-  status('Cloud: بارکردنی پرۆژەکان تەواو نەکرا. نوێکردنەوەی حسابات دابگرە.');
-  el('cloudMenu').open=true;
- }
+ if(!allowed||!user||busy||liveOwner)return;
+ const u=user;busy=true;gate.hidden=false;gate.style.display='block';gate.querySelector('#gateStatus').textContent='بارکردنی پرۆژەکان…';
+ if(publicPromo)publicPromo.hidden=true;gate.querySelector('#trialWelcome').hidden=true;
+ try{await migrateOwner(u,turn);if(turn===epoch)await startLiveWorkspace(u,u.uid,turn)}
+ catch(e){if(turn===epoch){access(false,teamError(e));el('cloudPull').hidden=false}}
+ finally{busy=false}
 }
-function access(ok,message){const was=allowed;allowed=ok;window.__karxanaAllowed=ok;gate.hidden=ok;gate.style.display=ok?'none':'block';gate.querySelector('#gateStatus').textContent=message;if(!ok){gate.querySelector('#gateAccount').append(panel);ready=false}else{mount();if(!was)loadPersonal(epoch)}}
+
+function access(ok,message){const was=allowed;allowed=ok;window.__karxanaAllowed=ok;gate.hidden=ok&&!!liveOwner;gate.style.display=gate.hidden?'none':'block';gate.querySelector('#gateStatus').textContent=message;if(!ok){if(liveOwner)teamWorkspaceStop();gate.querySelector('#gateAccount').append(panel);ready=false}else if(!was)loadPersonal(epoch)}
 gate.insertBefore(gate.querySelector('#gateAccount'),publicPromo||gate.querySelector('#trialWelcome'));gate.querySelector('#gateAccount').append(panel); 
 const billingStyle=document.createElement('style');billingStyle.textContent='#accountPanel #cloudGoogle{background:#fff!important;color:#202124!important;border:1px solid #747775!important;border-radius:24px!important;font-weight:600;min-height:46px} #googleNotice:empty{display:none} #googleNotice{font-size:14px;line-height:1.65} #gateAccount{max-width:520px;margin:24px auto} #accountPanel label{color:#eee!important;display:block;margin:10px 0} #accountPanel input,#accountPanel select{background:#252525!important;color:#fff!important;border:1px solid #777!important;padding:12px;border-radius:8px;width:100%;box-sizing:border-box;color-scheme:dark} #accountPanel button{background:#245e49!important;color:#fff!important;border:1px solid #58977b!important;padding:10px 16px;border-radius:8px;margin:4px}';document.head.append(billingStyle);
 const billing=document.createElement('details');billing.style.cssText='padding:12px;border:1px solid #888;border-radius:12px;margin:8px 0';panel.append(billing);
@@ -164,7 +156,7 @@ function placeSwitch(){
 }
 new MutationObserver(placeSwitch).observe(document.body,{childList:true,subtree:true});
 function offerShared(u,owner){
- teamSwitch.hidden=false;placeSwitch();
+ teamSwitch.textContent='پرۆژە هاوبەشەکان';teamSwitch.hidden=false;placeSwitch();
  teamSwitch.onclick=async()=>{
   if(auth.currentUser?.uid!==u.uid||teamSwitch.disabled)return;
   teamSwitch.disabled=true;
@@ -235,7 +227,7 @@ async function billingUI(u){
   }catch(e){if(turn===epoch)inviteStatus.textContent=teamError(e)}
  }
  if(turn!==epoch||auth.currentUser?.uid!==u?.uid)return;
- stopBilling();gate.scrollTop=0;gate.querySelector('#trialWelcome').hidden=!!u;if(publicPromo)publicPromo.hidden=!!u;access(false,'چوونەژوورەوە و پشکنینی مۆڵەت');billing.replaceChildren();billing.hidden=!u;if(!u)return;
+ stopBilling();gate.scrollTop=0;let introSeen=false;try{introSeen=localStorage.getItem('karxana-intro-seen')==='1'}catch{};gate.querySelector('#trialWelcome').hidden=!!u||introSeen;if(publicPromo)publicPromo.hidden=!!u||introSeen;if(!u&&!introSeen){try{localStorage.setItem('karxana-intro-seen','1')}catch{}};access(false,'چوونەژوورەوە و پشکنینی مۆڵەت');billing.replaceChildren();billing.hidden=!u;if(!u)return;
  const summary=document.createElement('summary');summary.textContent='KARKHANA PRO';billing.append(summary);
  const body=document.createElement('div');billing.append(body);
  const admin=u.email==='alisurchi133@gmail.com'&&u.emailVerified;
@@ -261,7 +253,7 @@ async function billingUI(u){
  const req=doc(db,'paymentRequests',u.uid);const unsub=onSnapshot(req,d=>{state.textContent=d.exists()?({pending:'داواکاری نێردرا؛ چاوەڕوانی پشتڕاستکردنەوە',approved:'پارەدان پشتڕاست کرایەوە',rejected:'پارەدان سەرکەوتوو نەبوو'}[d.data().status]||d.data().status):'';pending=d.data()?.status==='pending';check()},e=>state.textContent=e.message);
  const license=document.createElement('p');body.prepend(license);
  let trialEnd=0,paid=null,live=false,pending=false;const paidActive=()=>paid?.plan==='lifetime'||Number(paid?.expiresAt)>Date.now();
- const check=()=>{if(turn!==epoch||document.getElementById("delegatedWorkspace"))return;const activePaid=live&&paidActive();form.hidden=activePaid||pending;form.style.display=form.hidden?'none':'';if(activePaid){billing.open=false;summary.textContent='KARKHANA PRO — '+(paid.plan==='lifetime'?'هەمیشەیی':new Date(Number(paid.expiresAt)).toLocaleDateString());}else{summary.textContent='KARKHANA PRO';}const end=Math.max(trialEnd,Number(paid?.expiresAt)||0);const ok=live&&(paid?.plan==='lifetime'||end>Date.now());license.textContent=ok?(paid?.plan==='lifetime'?'Lifetime':'Active — '+new Date(end).toLocaleString()):'مۆڵەت چالاک نییە';access(ok,!ok&&wantsMine()&&live?'مۆڵەتی هەژماری تایبەت چالاک نییە. بۆ بینینی پرۆژەکانی تیم، پرۆژە هاوبەشەکان دابگرە.':license.textContent);};
+ const check=()=>{if(turn!==epoch||liveDelegate)return;const activePaid=live&&paidActive();form.hidden=activePaid||pending;form.style.display=form.hidden?'none':'';if(activePaid){billing.open=false;summary.textContent='KARKHANA PRO — '+(paid.plan==='lifetime'?'هەمیشەیی':new Date(Number(paid.expiresAt)).toLocaleDateString());}else{summary.textContent='KARKHANA PRO';}const end=Math.max(trialEnd,Number(paid?.expiresAt)||0);const ok=live&&(paid?.plan==='lifetime'||end>Date.now());license.textContent=ok?(paid?.plan==='lifetime'?'Lifetime':'Active — '+new Date(end).toLocaleString()):'مۆڵەت چالاک نییە';access(ok,!ok&&wantsMine()&&live?'مۆڵەتی هەژماری تایبەت چالاک نییە. بۆ بینینی پرۆژەکانی تیم، پرۆژە هاوبەشەکان دابگرە.':license.textContent);};
  const trial=doc(db,'trials',u.uid);
  runTransaction(db,async t=>{const d=await t.get(trial);if(!d.exists())t.set(trial,{startedAt:serverTimestamp()})}).then(async()=>{const d=await getDocFromServer(trial);trialEnd=(d.data()?.startedAt?.toMillis()||0)+86400000;check()}).catch(e=>{license.textContent=e.message});
  const unsub2=onSnapshot(doc(db,'subscriptions',u.uid),{includeMetadataChanges:true},d=>{paid=d.data();live=!d.metadata.fromCache;check()},e=>{live=false;check()});const tick=setInterval(check,1000);stopBilling=()=>{unsub();unsub2();clearInterval(tick)};
@@ -323,7 +315,7 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  let teamStop=()=>{},teamUid='';
  function refreshTeam(){
  const u=auth?.currentUser;
- const ok=!!(allowed&&u?.emailVerified);
+ const ok=!!(allowed&&u?.emailVerified&&liveOwner===u.uid&&!liveDelegate);
  team.hidden=!ok;
  if(!ok){if(review.childElementCount){review.replaceChildren();review.onchange=null;publishStatus.textContent=''}teamStop();teamStop=()=>{};teamUid='';team.open=false;team.querySelector('#teamMembers').replaceChildren();return}
  if(teamUid===u.uid)return;
@@ -384,11 +376,11 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
   if(!allowed||!u?.emailVerified||u.uid!==teamUid)return;
   const allProjects=v.has('all'),projects=allProjects?[]:v.getAll('project'),email=v.get('email').trim().toLowerCase();
   if(!allProjects&&(!projects.length||projects.length>200)){generated.textContent='لە ١ تا ٢٠٠ پرۆژە هەڵبژێرە';return}
-  if(!ready){generated.textContent='سەرەتا نوێکردنەوەی حسابات دابگرە و Cloud پەیوەست بکە';return}
+  if(!ready&&liveOwner!==u.uid){generated.textContent='سەرەتا نوێکردنەوەی حسابات دابگرە و Cloud پەیوەست بکە';return}
   btn.disabled=true;generated.textContent='ئامادەکردنی بانگهێشت…';
   try{
    await u.getIdToken(true);
-   await seed(u,allProjects?null:projects);
+   if(!liveOwner)await seed(u,allProjects?null:projects);
    if(auth.currentUser?.uid!==u.uid||!allowed)return;
    const code=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
    const batch=writeBatch(db),ir=doc(db,'teamInvites',code);
@@ -419,65 +411,152 @@ authReady?.then(()=>onAuthStateChanged(auth,async u=>{
  };
  let teamWorkspaceStop=()=>{};
  async function openTeamWorkspace(u,owner,turn){
- if(auth.currentUser?.uid!==u.uid)return;
- const member=doc(db,'teams',owner,'members',u.email);
- const m=await getDocFromServer(member);if(turn!==epoch||auth.currentUser?.uid!==u.uid||!m.data()?.enabled||(m.data().uid&&m.data().uid!==u.uid))return false;
- if(allowed&&(busy||(ready&&base!==data())))throw Error('چاوەڕێی پاشەکەوتکردنی گۆڕانکارییەکان بکە.');
- setView(false);teamSwitch.hidden=true;
- teamWorkspaceStop();el('cloudPull').hidden=true;
- // Do not unlock the owner's application or private backup.
- stopBilling();access(false,'حساباتی سەرپەرشتیار — بەبێ پارەدان');gate.scrollTop=0;el('cloudStatus').hidden=true;el('cloudMenu').open=false;
+ if(auth.currentUser?.uid!==u.uid)return false;
+ const m=await getDocFromServer(doc(db,'teams',owner,'members',u.email));
+ if(turn!==epoch||auth.currentUser?.uid!==u.uid||!m.data()?.enabled||(m.data().uid&&m.data().uid!==u.uid))return false;
+ setView(false);stopBilling();teamWorkspaceStop();
+ gate.querySelector('#trialWelcome').hidden=true;if(publicPromo)publicPromo.hidden=true;
  billing.hidden=true;team.hidden=true;inviteBox.hidden=true;
- let workspace=document.getElementById('delegatedWorkspace');
- if(!workspace){workspace=document.createElement('section');workspace.id='delegatedWorkspace';gate.append(workspace)}
- workspace.replaceChildren();const h=document.createElement('h2');h.textContent='پرۆژە هاوبەشەکان';workspace.append(h);
- const list=document.createElement('div');workspace.append(list);
- const leave=document.createElement('button');leave.type='button';leave.textContent='پرۆژەکانی خۆم';
- leave.style.cssText='width:100%;padding:14px;background:#245e49;border:1px solid #58977b;color:white;font:inherit;border-radius:12px';
- leave.onclick=()=>showMine(u,turn,leave);
- const identity=document.createElement('p');identity.textContent=u.email;identity.dir='ltr';identity.style.overflowWrap='anywhere';
- const switchUser=document.createElement('button');switchUser.type='button';switchUser.textContent='گۆڕینی هەژمار';switchUser.onclick=()=>el('cloudLogout').click();
- workspace.prepend(identity,leave,switchUser);switchUser.style.cssText='width:100%;padding:10px;background:none;color:white;border:0;font:inherit';
- const style=document.createElement('style');
- style.textContent=`
- #delegatedWorkspace{max-width:650px;margin:0 auto;overflow-wrap:anywhere}
- #delegatedWorkspace details,#delegatedWorkspace article,#delegatedWorkspace form{background:#202622;border:1px solid #486354;padding:12px;border-radius:14px;margin:10px 0}
- #delegatedWorkspace summary{cursor:pointer;padding:8px;font-weight:bold}
- #delegatedWorkspace button{min-height:44px;padding:9px 12px;background:#215844;border:1px solid #54886e;color:white;border-radius:10px;margin:4px;font:inherit}
- #delegatedWorkspace button:disabled{opacity:.6}
- #delegatedWorkspace article button:last-child{background:#422624;border-color:#9f534b}
- #delegatedWorkspace input,#delegatedWorkspace select{box-sizing:border-box;display:block;width:100%;min-height:44px;padding:9px;border-radius:8px;background:#151815;color:white;border:1px solid #637e70;font-size:16px;margin:5px 0 12px;color-scheme:dark}
- #delegatedWorkspace p{font-size:14px;line-height:1.65;color:#c6d9ce}
- #delegatedWorkspace details>button{width:100%;margin:12px 0 0}
- `;workspace.append(style);
- const stops=[];
- const show=(id,v)=>{
-  const row=document.createElement('details'),title=document.createElement('summary');
-  title.textContent=v.name||v.title||id;row.append(title);list.append(row);
-  const dispose=sharedProjectEditor({root:row,project:v,id,owner,u,live:()=>turn===epoch&&auth.currentUser?.uid===u.uid});
-  row.dispose=dispose;stops.push(dispose);
- };
- const pages=new Map();
- const renderProjects=docs=>{
-  for(const [id,page] of pages)if(!docs.some(d=>d.id===id)){page.dispose();page.remove();pages.delete(id)}
-  for(const d of docs)if(!pages.has(d.id)){show(d.id,d.data());pages.set(d.id,list.lastChild)}
-  if(!pages.size)list.textContent='هێشتا پرۆژەیەک هاوبەش نەکراوە';
- };
- const fail=e=>{if(turn!==epoch)return;teamWorkspaceStop();list.textContent=teamError(e);};
- if(m.data().allProjects)stops.push(onSnapshot(collection(db,'teams',owner,'projects'),{includeMetadataChanges:true},snap=>{
-  if(!snap.metadata.fromCache&&turn===epoch){if(!pages.size)list.replaceChildren();renderProjects(snap.docs)}
- },fail));
- else for(const id of m.data().projects)stops.push(onSnapshot(doc(db,'teams',owner,'projects',id),{includeMetadataChanges:true},d=>{
-  if(!d.metadata.fromCache&&turn===epoch&&d.exists()&&!pages.has(id)){show(id,d.data());pages.set(id,list.lastChild)}
- },fail));
- stops.push(onSnapshot(member,{includeMetadataChanges:true},d=>{
-  if(turn===epoch&&!d.metadata.fromCache&&JSON.stringify(d.data())!==JSON.stringify(m.data()))billingUI(u);
- },fail));
- teamWorkspaceStop=()=>{for(const stop of stops.splice(0))stop()};
- return true;
+ return startLiveWorkspace(u,owner,turn,m.data());
  }
+// Both roles use the same project document collections. Private backups are migration sources only.
+let liveOwner='',liveDelegate=false,liveRefresh=null;
+const liveKinds={r:'receipts',w:'labor',a:'advances',x:'extras',img:'images'};
+const visibleRecord=v=>v&&!v._removed;
+function livePath(owner,c,id){
+ if(c==='projects')return doc(db,'teams',owner,'projects',id);
+ const m=/^projects\/([^/]+)\/(r|w|a|x|img)$/.exec(c);
+ if(!m)throw Error('Invalid project path');
+ return doc(db,'teams',owner,'projects',m[1],liveKinds[m[2]],id);
+}
+async function migrateOwner(u,turn){
+ const marker=doc(db,'teams',u.uid,'settings','liveV2');
+ if((await getDocFromServer(marker)).exists())return;
+ const backup=await getDocFromServer(doc(db,'privateBackups',u.uid));
+ let source=backup.exists()?JSON.parse(backup.data().payload):{};
+ const local=window.KarkhanaLocal.localBackup();
+ // A local-only ledger is never automatically attributed to a different account.
+ if(!backup.exists()&&Object.keys(local.projects||{}).length){
+  if(!confirm('داتای ناوخۆیی بۆ ئەم هەژمارە بگوازرێتەوە؟'))throw Error('گواستنەوە ڕاگیرا');
+  source=local;
+ }
+ if(turn!==epoch||auth.currentUser?.uid!==u.uid)throw Error('Account changed');
+ let conflicts=0;
+ for(const [pid,p] of Object.entries(source.projects||{})){
+  const root=livePath(u.uid,'projects',pid);
+  await runTransaction(db,async tx=>{const d=await tx.get(root);if(!d.exists())tx.set(root,p)});
+  for(const k of Object.keys(liveKinds)){
+   // Existing administrator changes and tombstones take precedence; no cloud record is overwritten.
+   const records=k==='img'?(Object.hasOwn(local.projects||{},pid)?local['projects/'+pid+'/img']||{}:{}):(source['projects/'+pid+'/'+k]||{});
+   const entries=Object.entries(records);
+   for(let i=0;i<entries.length;i+=100){
+    if(turn!==epoch||auth.currentUser?.uid!==u.uid)throw Error('Account changed');
+    const chunk=entries.slice(i,i+100);
+    await runTransaction(db,async tx=>{
+     const docs=await Promise.all(chunk.map(([id])=>tx.get(livePath(u.uid,'projects/'+pid+'/'+k,id))));
+     for(let j=0;j<chunk.length;j++){
+      const [id,value]=chunk[j],d=docs[j];
+      if(!d.exists())tx.set(d.ref,value);
+      else if(!sameRecord(d.data(),value))conflicts++;
+     }
+    });
+   }
+  }
+ }
+ if(turn!==epoch||auth.currentUser?.uid!==u.uid)throw Error('Account changed');
+ await setDoc(marker,{completedAt:serverTimestamp(),version:2});
+ if(conflicts)alert('داتای هاوبەش پارێزرا. وەشانی پێشووت لە Backup ـی تایبەت هەر ماوە؛ جیاوازی: '+conflicts);
+}
+async function startLiveWorkspace(u,owner,turn,scope=null){
+ const delegated=owner!==u.uid,all=!delegated||scope.allProjects;
+ const valid=()=>turn===epoch&&auth.currentUser?.uid===u.uid;
+ if(!valid())return false;
+ const cache=new Map(),stops=[],children=new Map();
+ let started=false,failed=false;
+ const stop=()=>{for(const off of stops.splice(0))off();for(const group of children.values())for(const off of group)off();children.clear();liveOwner='';liveDelegate=false;liveRefresh=null;window.KarkhanaLocal.stopLive()};
+ teamWorkspaceStop();teamWorkspaceStop=stop;
+ const update=(c,map)=>{cache.set(c,map);if(started&&valid())window.KarkhanaLocal.liveData(c,Object.fromEntries(Object.entries(map).filter(([,v])=>visibleRecord(v))))};
+ const adapter={
+  async get(c,id){if(!valid()||failed)throw Error('Connection closed');const v=cache.get(c)?.[id];if(v)return visibleRecord(v)?v:null;const d=await getDocFromServer(livePath(owner,c,id));return visibleRecord(d.data())?d.data():null},
+  async write(changes){
+   if(!valid()||!started||failed)throw Error('Cloud not ready');
+   const unique=new Map(changes.map(row=>[row[0]+'|'+row[1],row]));
+   const rows=[...unique.values()];
+   if(rows.length>400)throw Error('Too many changes');
+   if(delegated&&rows.some(([c,id,v])=>c==='projects'&&(!v||(!all&&!cache.get(c)?.[id]))))throw Error('Project permission denied');
+   const refs=rows.map(([c,id])=>livePath(owner,c,id));
+   const expected=rows.map(([c,id])=>cache.get(c)?.[id]);
+   await runTransaction(db,async tx=>{
+    const docs=await Promise.all(refs.map(r=>tx.get(r)));
+    if(!valid())throw Error('Account changed');
+    for(let i=0;i<rows.length;i++){
+     if(!sameRecord(docs[i].data(),expected[i]))throw Error('داتا گۆڕاوە؛ دووبارە هەوڵ بدە');
+    }
+    rows.forEach(([c,id,v],i)=>{
+     if(v===null&&c==='projects')tx.delete(refs[i]);
+     else if(v===null)tx.set(refs[i],{_removed:true});
+     else tx.set(refs[i],JSON.parse(JSON.stringify(v)));
+    });
+   });
+   if(!valid())throw Error('Account changed');
+   // Apply acknowledged writes immediately; subsequent snapshots reconcile all clients.
+   const changed=new Set();
+   rows.forEach(([c,id,v])=>{const m=cache.get(c)||{};const i=rows.findIndex(row=>row[0]===c&&row[1]===id);if(!sameRecord(m[id],expected[i]))return;if(v===null&&c==='projects')delete m[id];else m[id]=v===null?{_removed:true}:v;cache.set(c,m);changed.add(c)});
+   for(const c of changed)update(c,cache.get(c));
+  }
+ };
+ const failure=e=>{if(!valid())return;failed=true;stop();access(false,teamError(e));el('cloudPull').hidden=false};
+ const fromDocs=docs=>Object.fromEntries(docs.map(d=>[d.id,d.data()]));
+ // Read all initial collections from the server before removing the login gate.
+ async function loadProject(pid){
+  for(const [key,kind] of Object.entries(liveKinds)){
+   const c='projects/'+pid+'/'+key,ref=collection(db,'teams',owner,'projects',pid,kind);
+   const snap=await getDocsFromServer(ref);
+   if(!valid())throw Error('Account changed');
+   update(c,fromDocs(snap.docs));
+  }
+ }
+ function subscribeChildren(pid){
+  if(children.has(pid))return;
+  const list=[];children.set(pid,list);
+  for(const [key,kind] of Object.entries(liveKinds)){
+   const c='projects/'+pid+'/'+key;
+   list.push(onSnapshot(collection(db,'teams',owner,'projects',pid,kind),{includeMetadataChanges:true},snap=>{
+    if(valid()&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites)update(c,fromDocs(snap.docs));
+   },failure));
+  }
+ }
+ function projectUpdate(map){
+  if(!valid())return;
+  const old=cache.get('projects')||{};
+  for(const [pid,list] of children)if(!Object.hasOwn(map,pid)){list.forEach(off=>off());children.delete(pid);for(const key of Object.keys(liveKinds))cache.delete('projects/'+pid+'/'+key)}
+  update('projects',map);
+  for(const pid of Object.keys(map))if(!Object.hasOwn(old,pid)||!children.has(pid))subscribeChildren(pid);
+ }
+ try{
+  const root=collection(db,'teams',owner,'projects');
+  const docs=all?(await getDocsFromServer(root)).docs:(await Promise.all(scope.projects.map(pid=>getDocFromServer(doc(root,pid))))).filter(d=>d.exists());
+  const map=fromDocs(docs);update('projects',map);
+  await Promise.all(Object.keys(map).map(loadProject));
+  if(!valid())return false;
+  liveOwner=owner;liveDelegate=delegated;ready=false;
+  window.KarkhanaLocal.startLive(adapter,u.email,delegated,all);
+  started=true;
+  for(const [c,m] of cache)update(c,m);
+  for(const pid of Object.keys(map))subscribeChildren(pid);
+  if(all)stops.push(onSnapshot(root,{includeMetadataChanges:true},snap=>{if(valid()&&!snap.metadata.fromCache&&!snap.metadata.hasPendingWrites)projectUpdate(fromDocs(snap.docs))},failure));
+  else for(const pid of scope.projects)stops.push(onSnapshot(doc(root,pid),{includeMetadataChanges:true},d=>{if(!valid()||d.metadata.fromCache||d.metadata.hasPendingWrites)return;const m={...cache.get('projects')};if(d.exists())m[pid]=d.data();else delete m[pid];projectUpdate(m)},failure));
+  if(delegated)stops.push(onSnapshot(doc(db,'teams',owner,'members',u.email),{includeMetadataChanges:true},d=>{if(valid()&&!d.metadata.fromCache&&!sameRecord(d.data(),scope))billingUI(u)},failure));
+  liveRefresh=()=>billingUI(u);
+  allowed=true;window.__karxanaAllowed=true;gate.hidden=true;gate.style.display='none';mount();el('cloudStatus').hidden=true;
+  gate.querySelector('#trialWelcome').hidden=true;if(publicPromo)publicPromo.hidden=true;
+  if(delegated){billing.hidden=true;team.hidden=true;inviteBox.hidden=true;teamSwitch.hidden=false;teamSwitch.textContent='پرۆژەکانی خۆم';teamSwitch.onclick=()=>showMine(u,turn,teamSwitch);teamSwitch.disabled=false;placeSwitch()}
+  return true;
+ }catch(e){if(valid()){stop();access(false,teamError(e));el('cloudPull').hidden=false}return false}
+}
+
 async function seed(u,selected){const local=window.KarkhanaLocal.read();let count=0;for(const [id,p] of Object.entries(local.projects||{})){if(selected&&!selected.includes(id))continue;if(auth.currentUser?.uid!==u.uid||!allowed)throw Error('Account changed');const payload={...p};const existing=await getDocFromServer(doc(db,'teams',u.uid,'projects',id));if(existing.exists())continue;if(new TextEncoder().encode(JSON.stringify(payload)).length>800000)throw Error('Project too large: '+id);const batch=writeBatch(db);const entries=[];for(const [kind,key] of [['receipts','r'],['labor','w']])for(const [item,value] of Object.entries(local['projects/'+id+'/'+key]||{}))entries.push([kind,item,value]);if(entries.length>450)throw Error('Project migration exceeds safe batch limit: '+id);batch.set(doc(db,'teams',u.uid,'projects',id),payload);for(const [kind,item,value] of entries)batch.set(doc(db,'teams',u.uid,'projects',id,kind,item),value);batch.set(doc(collection(db,'teams',u.uid,'projects',id,'audit')),{actorUid:u.uid,actorEmail:u.email,at:serverTimestamp(),action:'publish',kind:'project',item:id});await batch.commit();count++}return count}
- const publishShared=document.createElement('button');publishShared.type='button';publishShared.textContent='هاوبەشکردنی پرۆژەکان';const more=document.createElement('details');more.innerHTML='<summary>هاوبەشکردن و وەرگرتنی داتا</summary>';team.append(more);more.append(publishShared);
+ const publishShared=document.createElement('button');publishShared.type='button';publishShared.textContent='هاوبەشکردنی پرۆژەکان';const more=document.createElement('details');more.innerHTML='<summary>هاوبەشکردن و وەرگرتنی داتا</summary>';team.append(more);more.hidden=true;more.style.display='none';more.append(publishShared);
  const publishStatus=document.createElement('p');more.append(publishStatus);
  publishShared.onclick=async()=>{const u=auth?.currentUser;if(!allowed||!ready||!u?.emailVerified)return;if(!confirm('ناوەڕۆکی پرۆژەکان بۆ سەرپەرشتیارانی مۆڵەتپێدراو هاوبەش بکرێت؟'))return;publishShared.disabled=true;try{const count=await seed(u,null);publishStatus.textContent='پرۆژە هاوبەش کرا: '+count}catch(e){publishStatus.textContent=e.message}finally{publishShared.disabled=false}};
 
@@ -772,3 +851,4 @@ function sharedProjectEditor({root,project,id,owner,u,live}){
  }
  return stop;
 }
+
